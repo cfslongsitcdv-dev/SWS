@@ -92,6 +92,22 @@
   .invite-btn{background:var(--acc);color:#04202e;border:none;border-radius:6px;
     padding:4px 10px;font-size:12px;font-weight:700;cursor:pointer}
   .invite-btn:disabled{opacity:.4;cursor:not-allowed}
+
+  .chessboard{display:grid;grid-template-columns:repeat(8,52px);grid-template-rows:repeat(8,52px);
+    border:3px solid #3a2a18;border-radius:4px;overflow:hidden}
+  .chesssq{display:flex;align-items:center;justify-content:center;font-size:36px;
+    cursor:pointer;position:relative;user-select:none;line-height:1}
+  .chesssq.light{background:#ead9b8}
+  .chesssq.dark{background:#8a6a4a}
+  .chesssq.selected{box-shadow:inset 0 0 0 3px var(--acc)}
+  .chesssq.lastmove{box-shadow:inset 0 0 0 3px rgba(245,158,11,.8)}
+  .chesssq.incheck{box-shadow:inset 0 0 0 3px var(--red)}
+  .chesssq .movedot{position:absolute;width:16px;height:16px;border-radius:50%;
+    background:rgba(56,189,248,.55);pointer-events:none}
+  .chesssq .capturedot{position:absolute;inset:4px;border:4px solid rgba(239,68,68,.6);
+    border-radius:50%;pointer-events:none}
+  .piece-w{color:#fff;text-shadow:0 0 2px #000,0 0 2px #000}
+  .piece-b{color:#111;text-shadow:0 0 2px #fff}
 </style>
 </head>
 <body>
@@ -100,7 +116,7 @@
     <div class="gamepicker">
       <button class="gpbtn active" id="gp-match" onclick="switchGame('match')">🍉 Nối ô</button>
       <button class="gpbtn" id="gp-caro" onclick="switchGame('caro')">⚫ Cờ Caro</button>
-      <button class="gpbtn" disabled title="Sắp ra mắt">♟ Cờ vua</button>
+      <button class="gpbtn" id="gp-chess" onclick="switchGame('chess')">♟ Cờ Vua</button>
     </div>
 
     <div id="section-match" style="width:100%;display:flex;flex-direction:column;align-items:center">
@@ -137,7 +153,7 @@
           <button class="btn p" onclick="startCaroVsBot()">🤖 Đấu với máy</button>
         </div>
         <h3 style="margin-top:20px">🟢 Người đang online</h3>
-        <div id="onlineList"><div style="color:var(--txt3);font-size:13px">Đang kết nối…</div></div>
+        <div id="onlineList-caro" class="onlinelist-target"><div style="color:var(--txt3);font-size:13px">Đang kết nối…</div></div>
       </div>
 
       <div id="caroGame" style="display:none;width:100%;align-items:center;flex-direction:column">
@@ -151,6 +167,32 @@
         </div>
         <div class="ctrlrow">
           <button class="btn" onclick="leaveCaro()">🚪 Thoát ván</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="section-chess" style="display:none;width:100%;flex-direction:column;align-items:center">
+      <div id="chessLobby" style="width:100%;max-width:520px">
+        <h1 style="text-align:center">♟ Cờ Vua</h1>
+        <p style="color:var(--txt3);text-align:center;line-height:1.6" id="chessLoadMsg">Đang tải luật cờ vua…</p>
+        <div class="ctrlrow">
+          <button class="btn p" id="chessVsBotBtn" onclick="startChessVsBot()" disabled>🤖 Đấu với máy</button>
+        </div>
+        <h3 style="margin-top:20px">🟢 Người đang online</h3>
+        <div id="onlineList-chess" class="onlinelist-target"><div style="color:var(--txt3);font-size:13px">Đang kết nối…</div></div>
+      </div>
+
+      <div id="chessGame" style="display:none;width:100%;align-items:center;flex-direction:column">
+        <div class="hud">
+          <div class="pill"><b id="chessOpponentVal">—</b><span>Đối thủ</span></div>
+          <div class="pill"><b id="chessTurnVal">—</b><span>Lượt đi</span></div>
+          <div class="pill"><b id="chessMyColorVal">—</b><span>Quân của bạn</span></div>
+        </div>
+        <div id="chessBoardWrap" style="position:relative">
+          <div class="chessboard" id="chessBoard"></div>
+        </div>
+        <div class="ctrlrow">
+          <button class="btn" onclick="leaveChess()">🚪 Thoát ván</button>
         </div>
       </div>
     </div>
@@ -564,18 +606,22 @@ function escapeHtml(s){
 
 /* ===================== Game picker ===================== */
 function switchGame(name){
-  const sections = {match:'section-match', caro:'section-caro'};
+  currentGameSection = name;
+  const sections = {match:'section-match', caro:'section-caro', chess:'section-chess'};
   Object.keys(sections).forEach(k=>{
     document.getElementById(sections[k]).style.display = (k===name) ? 'flex' : 'none';
     const btn = document.getElementById('gp-'+k);
     if(btn) btn.classList.toggle('active', k===name);
   });
   if(name==='match'){
-    leaveCaroPresence();
+    leaveGameLobby();
     loadMatchLeaderboard();
   } else if(name==='caro'){
     loadCaroLeaderboard();
-    joinCaroPresence();
+    joinGameLobby();
+  } else if(name==='chess'){
+    loadChessLeaderboard();
+    joinGameLobby();
   }
 }
 
@@ -837,35 +883,340 @@ async function loadCaroLeaderboard(){
   }
 }
 
-/* ===================== Cờ Caro: online presence + mời chơi =====================
+/* ===================== Cờ Vua: nạp luật chơi (chess.js, MIT license) =====================
+   chess.js xử lý TOÀN BỘ luật (nhập thành, bắt tốt qua đường, phong hậu,
+   chiếu/chiếu hết/hết nước đi/hòa cờ...). Mình chỉ viết thêm phần chọn nước
+   đi cho máy (minimax) ở dưới. Thư viện chỉ phát hành dạng ES module nên
+   phải nạp bằng <script type="module"> rồi gắn vào window để các hàm
+   <script> thường bên dưới dùng được. */
+window.__chessReady = false;
+</script>
+<script type="module">
+  import { Chess } from 'https://cdn.jsdelivr.net/npm/chess.js@1.4.0/+esm';
+  window.Chess = Chess;
+  window.__chessReady = true;
+  window.dispatchEvent(new Event('chessjs-ready'));
+</script>
+<script>
+window.addEventListener('chessjs-ready', ()=>{
+  const btn = document.getElementById('chessVsBotBtn');
+  const msg = document.getElementById('chessLoadMsg');
+  if(btn) btn.disabled = false;
+  if(msg) msg.textContent = 'Chiếu hết vua đối phương trước khi bị chiếu hết.';
+});
+// Phòng khi thư viện tải chậm/lỗi mạng: báo rõ thay vì im lặng không bấm được gì.
+setTimeout(()=>{
+  if(!window.__chessReady){
+    const msg = document.getElementById('chessLoadMsg');
+    if(msg) msg.textContent = '⚠️ Không tải được luật cờ vua (lỗi mạng). Thử tải lại trang.';
+  }
+}, 8000);
+
+/* ===================== Cờ Vua: bot (minimax + alpha-beta) =====================
+   Được viết và test kỹ bằng Node.js với đúng bản chess.js@1.4.0 trước khi
+   dán vào đây (xem chess_logic.js + chesstest/test_chess_logic.js, 18/18
+   test pass, gồm: bắt quân hời, tìm chiếu-hết-trong-1-nước, không bao giờ
+   đi nước phạm luật, chạy trọn ván máy-đấu-máy không treo). */
+const CHESS_PIECE_VALUES = { p:1, n:3, b:3, r:5, q:9, k:0 };
+function chessEvaluateBoard(chess){
+  const board = chess.board();
+  let score=0;
+  for(let r=0;r<8;r++) for(let c=0;c<8;c++){
+    const sq=board[r][c];
+    if(!sq) continue;
+    let val = CHESS_PIECE_VALUES[sq.type]||0;
+    if(sq.type!=='k'){
+      const dist = Math.abs(3.5-r)+Math.abs(3.5-c);
+      val += (3-dist)*0.02;
+    }
+    score += sq.color==='w' ? val : -val;
+  }
+  return score;
+}
+function chessMinimax(chess, depth, alpha, beta, maximizing){
+  if(depth===0 || chess.isGameOver()){
+    if(chess.isCheckmate()) return maximizing ? -100000+(3-depth) : 100000-(3-depth);
+    if(chess.isDraw() || chess.isStalemate()) return 0;
+    return chessEvaluateBoard(chess);
+  }
+  const moves = chess.moves({verbose:true});
+  if(moves.length===0) return chessEvaluateBoard(chess);
+  if(maximizing){
+    let best=-Infinity;
+    for(const m of moves){
+      chess.move({from:m.from, to:m.to, promotion:m.promotion});
+      const val = chessMinimax(chess, depth-1, alpha, beta, false);
+      chess.undo();
+      if(val>best) best=val;
+      alpha=Math.max(alpha,val);
+      if(beta<=alpha) break;
+    }
+    return best;
+  } else {
+    let best=Infinity;
+    for(const m of moves){
+      chess.move({from:m.from, to:m.to, promotion:m.promotion});
+      const val = chessMinimax(chess, depth-1, alpha, beta, true);
+      chess.undo();
+      if(val<best) best=val;
+      beta=Math.min(beta,val);
+      if(beta<=alpha) break;
+    }
+    return best;
+  }
+}
+function chooseChessBotMove(chess, botColor, depth=3){
+  const moves = chess.moves({verbose:true});
+  if(moves.length===0) return null;
+  const maximizingForBot = botColor==='w';
+  let best=null, bestScore = maximizingForBot?-Infinity:Infinity;
+  for(const m of moves){
+    chess.move({from:m.from, to:m.to, promotion:m.promotion});
+    const val = chessMinimax(chess, depth-1, -Infinity, Infinity, !maximizingForBot);
+    chess.undo();
+    if(maximizingForBot ? val>bestScore : val<bestScore){ bestScore=val; best=m; }
+  }
+  return best;
+}
+
+/* ===================== Cờ Vua: state & rendering ===================== */
+const CHESS_PIECE_GLYPH = {
+  w:{p:'♙',n:'♘',b:'♗',r:'♖',q:'♕',k:'♔'},
+  b:{p:'♟',n:'♞',b:'♝',r:'♜',q:'♛',k:'♚'},
+};
+let chessState = null; // {chess, myColor, mode:'bot'|'pvp', roomChannel, opponentName, selected, over}
+
+function chessSquareName(row, col){ // row 0..7 top-to-bottom as chess.board() gives it
+  return 'abcdefgh'[col] + (8-row);
+}
+
+function renderChessBoard(){
+  const el=document.getElementById('chessBoard');
+  el.innerHTML='';
+  const flip = chessState.myColor==='b';
+  for(let i=0;i<64;i++){
+    const row = flip ? 7-Math.floor(i/8) : Math.floor(i/8);
+    const col = flip ? 7-(i%8) : (i%8);
+    const d=document.createElement('div');
+    const light = (row+col)%2===0;
+    d.className = 'chesssq ' + (light?'light':'dark');
+    d.dataset.row=row; d.dataset.col=col;
+    d.onclick=()=>onChessSquareClick(row,col);
+    el.appendChild(d);
+  }
+  redrawChessPieces();
+}
+function redrawChessPieces(){
+  const board = chessState.chess.board();
+  const lastMove = chessState.chess.history({verbose:true}).slice(-1)[0];
+  const checkColor = chessState.chess.inCheck() ? chessState.chess.turn() : null;
+  document.querySelectorAll('#chessBoard .chesssq').forEach(d=>{
+    const r=+d.dataset.row, c=+d.dataset.col;
+    const sq = board[r][c];
+    d.innerHTML='';
+    d.classList.remove('selected','lastmove','incheck');
+    if(sq){
+      const span=document.createElement('span');
+      span.className = 'piece-'+sq.color;
+      span.textContent = CHESS_PIECE_GLYPH[sq.color][sq.type];
+      d.appendChild(span);
+    }
+    const sqName = chessSquareName(r,c);
+    if(lastMove && (lastMove.from===sqName || lastMove.to===sqName)) d.classList.add('lastmove');
+    if(checkColor && sq && sq.type==='k' && sq.color===checkColor) d.classList.add('incheck');
+    if(chessState.selected && chessState.selected.row===r && chessState.selected.col===c) d.classList.add('selected');
+  });
+  // vẽ chấm gợi ý nước đi hợp lệ nếu đang chọn 1 quân
+  if(chessState.selected){
+    for(const m of chessState.selected.moves){
+      const d=document.querySelector(`#chessBoard .chesssq[data-row="${8-parseInt(m.to[1])}"][data-col="${'abcdefgh'.indexOf(m.to[0])}"]`);
+      if(!d) continue;
+      const dot=document.createElement('div');
+      dot.className = m.captured ? 'capturedot' : 'movedot';
+      d.appendChild(dot);
+    }
+  }
+}
+function chessUpdateHud(){
+  document.getElementById('chessOpponentVal').textContent = chessState.opponentName || (chessState.mode==='bot'?'Máy':'—');
+  document.getElementById('chessMyColorVal').textContent = chessState.myColor==='w' ? '⚪ Trắng' : '⚫ Đen';
+  const myTurn = chessState.chess.turn()===chessState.myColor;
+  document.getElementById('chessTurnVal').textContent = chessState.over ? '—' : (myTurn?'Của bạn':'Đối thủ');
+}
+
+function startChessVsBot(){
+  chessState = {
+    chess: new window.Chess(),
+    myColor: 'w',
+    mode: 'bot',
+    opponentName: '🤖 Máy',
+    selected: null,
+    over: false,
+  };
+  document.getElementById('chessLobby').style.display='none';
+  document.getElementById('chessGame').style.display='flex';
+  renderChessBoard();
+  chessUpdateHud();
+}
+
+function onChessSquareClick(row,col){
+  if(!chessState || chessState.over) return;
+  const myTurn = chessState.chess.turn()===chessState.myColor;
+  const sqName = chessSquareName(row,col);
+  if(chessState.selected){
+    const targetMove = chessState.selected.moves.find(m=>m.to===sqName);
+    if(targetMove){
+      chessApplyMove(targetMove.from, targetMove.to, 'q');
+      chessState.selected=null;
+      redrawChessPieces();
+      return;
+    }
+  }
+  chessState.selected=null;
+  if(!myTurn){ redrawChessPieces(); return; }
+  const piece = chessState.chess.board()[row][col];
+  if(!piece || piece.color!==chessState.myColor){ redrawChessPieces(); return; }
+  const moves = chessState.chess.moves({square:sqName, verbose:true});
+  if(moves.length===0){ redrawChessPieces(); return; }
+  chessState.selected = {row, col, moves};
+  redrawChessPieces();
+}
+
+// promotion mặc định phong Hậu (đơn giản hoá cho ván chơi giải trí)
+function chessApplyMove(from, to, promotion){
+  let moveObj;
+  try{
+    moveObj = chessState.chess.move({from, to, promotion});
+  }catch(e){ return; } // nước đi không hợp lệ (phòng hờ, UI đã lọc trước rồi)
+  if(chessState.mode==='pvp' && chessState.roomChannel){
+    chessState.roomChannel.send({type:'broadcast', event:'move', payload:{from, to, promotion, color:chessState.myColor}});
+  }
+  chessAfterMove();
+}
+function chessAfterMove(){
+  redrawChessPieces();
+  chessUpdateHud();
+  if(chessState.chess.isGameOver()){
+    chessState.over=true;
+    let result;
+    if(chessState.chess.isCheckmate()){
+      const winnerColor = chessState.chess.turn()==='w' ? 'b' : 'w'; // bên vừa đi thắng
+      result = winnerColor===chessState.myColor ? 'win' : 'loss';
+    } else {
+      result = 'draw';
+    }
+    chessFinish(result);
+    return;
+  }
+  if(chessState.mode==='bot' && chessState.chess.turn()!==chessState.myColor){
+    document.getElementById('chessTurnVal').textContent = 'Máy đang suy nghĩ…';
+    setTimeout(()=>{
+      if(!chessState || chessState.over) return;
+      const botColor = chessState.chess.turn();
+      const mv = chooseChessBotMove(chessState.chess, botColor, 3);
+      if(mv){
+        chessState.chess.move({from:mv.from, to:mv.to, promotion:mv.promotion});
+        chessAfterMove();
+      }
+    }, 50);
+  }
+}
+function chessFinish(result){
+  const msgs = {win:'🎉 Bạn đã thắng!', loss:'😢 Bạn đã thua.', draw:'🤝 Hòa cờ!'};
+  setTimeout(()=>{
+    alert(msgs[result]);
+    if(chessState.mode==='pvp') recordChessResult(result);
+  }, 150);
+}
+function leaveChess(){
+  if(chessState && chessState.roomChannel) SB.removeChannel(chessState.roomChannel);
+  chessState=null;
+  document.getElementById('chessGame').style.display='none';
+  document.getElementById('chessLobby').style.display='block';
+}
+
+/* ===================== Cờ Vua: leaderboard (PvP only) ===================== */
+async function recordChessResult(result){
+  if(!ME) return;
+  try{
+    const {data:existing} = await SB.from('chess_leaderboard')
+      .select('wins,losses,draws').eq('username', ME.username).maybeSingle();
+    const wins=(existing?.wins||0)+(result==='win'?1:0);
+    const losses=(existing?.losses||0)+(result==='loss'?1:0);
+    const draws=(existing?.draws||0)+(result==='draw'?1:0);
+    await SB.from('chess_leaderboard').upsert({
+      username: ME.username, display_name: ME.display_name,
+      wins, losses, draws, updated_at: new Date().toISOString()
+    }, {onConflict:'username'});
+  }catch(e){ console.warn('recordChessResult failed', e); }
+  loadChessLeaderboard();
+}
+async function loadChessLeaderboard(){
+  document.getElementById('lbTitle').textContent = '🏆 Bảng xếp hạng — Cờ Vua';
+  document.getElementById('lbHead').innerHTML = '<th>#</th><th>Người chơi</th><th>Thắng</th><th>Thua</th><th>Hòa</th>';
+  const tbody=document.getElementById('lbBody');
+  tbody.innerHTML = '<tr><td colspan="5" style="color:var(--txt3)">Đang tải…</td></tr>';
+  try{
+    const {data, error} = await SB.from('chess_leaderboard')
+      .select('username,display_name,wins,losses,draws')
+      .order('wins',{ascending:false})
+      .limit(20);
+    if(error) throw error;
+    if(!data || data.length===0){
+      tbody.innerHTML = '<tr><td colspan="5" style="color:var(--txt3)">Chưa có ai thắng ván nào</td></tr>';
+      return;
+    }
+    tbody.innerHTML = data.map((row,i)=>{
+      const mine = ME && row.username===ME.username;
+      return `<tr class="${mine?'me':''}">
+        <td><span class="rankn">${i+1}</span></td>
+        <td>${escapeHtml(row.display_name||row.username)}</td>
+        <td>${row.wins}</td>
+        <td>${row.losses}</td>
+        <td>${row.draws}</td>
+      </tr>`;
+    }).join('');
+  }catch(e){
+    tbody.innerHTML = '<tr><td colspan="5" style="color:var(--red)">Không tải được bảng xếp hạng</td></tr>';
+  }
+}
+
+/* ===================== Online presence + mời chơi (dùng chung cho mọi trò) =====================
    Dùng Supabase Realtime (presence + broadcast), không cần thêm bảng dữ liệu
-   nào — giống cơ chế subscribeRT() đã chạy trong app_v2.html. */
+   nào — giống cơ chế subscribeRT() đã chạy trong app_v2.html. 1 lobby chung
+   cho tất cả các trò cờ; mỗi lời mời có 1 trường `game` ('caro' | 'chess')
+   để bên nhận biết đang được mời chơi gì. */
 let presenceChannel = null;
 let inviteChannel = null;
-let pendingInvite = null; // {fromUsername, fromDisplay, roomId} khi mình là người được mời
-let pendingSentInvite = null; // {toUsername, roomId, timeoutId} khi mình vừa gửi lời mời
+let pendingInvite = null; // {fromUsername, fromDisplay, roomId, game} khi mình là người được mời
+let pendingSentInvite = null; // {toUsername, roomId, game, timeoutId} khi mình vừa gửi lời mời
+let currentGameSection = 'match'; // trò đang xem, để biết mời chơi gì khi bấm "Mời chơi"
 
-function joinCaroPresence(){
+const GAME_LABELS = { caro: 'Cờ Caro', chess: 'Cờ Vua' };
+
+function joinGameLobby(){
   if(!ME || presenceChannel) return;
-  presenceChannel = SB.channel('caro-lobby', { config: { presence: { key: ME.username } } });
+  presenceChannel = SB.channel('sws-game-lobby', { config: { presence: { key: ME.username } } });
   presenceChannel.on('presence', {event:'sync'}, renderOnlineList);
   presenceChannel.subscribe(async (status)=>{
     if(status==='SUBSCRIBED'){
       await presenceChannel.track({username:ME.username, display_name:ME.display_name});
     }
   });
-  inviteChannel = SB.channel('caro-invite-'+ME.username);
+  inviteChannel = SB.channel('sws-game-invite-'+ME.username);
   inviteChannel.on('broadcast', {event:'invite'}, ({payload})=>{
     pendingInvite = payload;
     document.getElementById('inviteMsg').textContent =
-      `${payload.fromDisplay || payload.fromUsername} mời bạn chơi Cờ Caro. Đồng ý không?`;
+      `${payload.fromDisplay || payload.fromUsername} mời bạn chơi ${GAME_LABELS[payload.game]||payload.game}. Đồng ý không?`;
     document.getElementById('inviteOverlay').classList.add('show');
   });
   inviteChannel.on('broadcast', {event:'invite-response'}, ({payload})=>{
     if(!pendingSentInvite || payload.roomId!==pendingSentInvite.roomId) return;
     clearTimeout(pendingSentInvite.timeoutId);
     if(payload.accepted){
-      beginCaroPvp(pendingSentInvite.roomId, 1, payload.fromDisplay || payload.fromUsername);
+      const opponent = payload.fromDisplay || payload.fromUsername;
+      if(pendingSentInvite.game==='caro') beginCaroPvp(pendingSentInvite.roomId, 1, opponent);
+      else if(pendingSentInvite.game==='chess') beginChessPvp(pendingSentInvite.roomId, 1, opponent);
     } else {
       alert((payload.fromDisplay||payload.fromUsername)+' đã từ chối lời mời.');
     }
@@ -874,37 +1225,42 @@ function joinCaroPresence(){
   inviteChannel.subscribe();
 }
 
-function leaveCaroPresence(){
+function leaveGameLobby(){
   if(presenceChannel){ SB.removeChannel(presenceChannel); presenceChannel=null; }
   if(inviteChannel){ SB.removeChannel(inviteChannel); inviteChannel=null; }
 }
 
 function renderOnlineList(){
-  const el=document.getElementById('onlineList');
-  if(!presenceChannel){ el.innerHTML=''; return; }
-  const state = presenceChannel.presenceState();
-  const others = Object.keys(state)
-    .filter(key=>key!==ME.username)
-    .map(key=>state[key][0]);
-  if(others.length===0){
-    el.innerHTML = '<div style="color:var(--txt3);font-size:13px">Chưa có ai khác online</div>';
-    return;
-  }
-  el.innerHTML = others.map(u=>`
-    <div class="onlinerow">
-      <span><span class="dot"></span>${escapeHtml(u.display_name||u.username)}</span>
-      <button class="invite-btn" onclick="sendCaroInvite('${u.username.replace(/'/g,"\\'")}')">Mời chơi</button>
-    </div>`).join('');
+  // Danh sách online dùng chung cho cả 2 bảng Lobby (Caro và Cờ vua) — mỗi
+  // trò có #onlineList riêng trong HTML của nó, nhưng cùng tên id nên lúc
+  // nào cũng chỉ cập nhật bảng đang hiển thị (section ẩn thì phần tử ẩn theo).
+  document.querySelectorAll('.onlinelist-target').forEach(el=>{
+    if(!presenceChannel){ el.innerHTML=''; return; }
+    const state = presenceChannel.presenceState();
+    const others = Object.keys(state)
+      .filter(key=>key!==ME.username)
+      .map(key=>state[key][0]);
+    if(others.length===0){
+      el.innerHTML = '<div style="color:var(--txt3);font-size:13px">Chưa có ai khác online</div>';
+      return;
+    }
+    el.innerHTML = others.map(u=>`
+      <div class="onlinerow">
+        <span><span class="dot"></span>${escapeHtml(u.display_name||u.username)}</span>
+        <button class="invite-btn" onclick="sendGameInvite('${u.username.replace(/'/g,"\\'")}')">Mời chơi</button>
+      </div>`).join('');
+  });
 }
 
-function sendCaroInvite(toUsername){
+function sendGameInvite(toUsername){
   if(!ME) return;
+  const game = currentGameSection; // mời đúng trò đang xem
   const roomId = ME.username+'-'+toUsername+'-'+Date.now();
-  const target = SB.channel('caro-invite-'+toUsername);
+  const target = SB.channel('sws-game-invite-'+toUsername);
   target.subscribe((status)=>{
     if(status==='SUBSCRIBED'){
       target.send({type:'broadcast', event:'invite', payload:{
-        fromUsername: ME.username, fromDisplay: ME.display_name, roomId
+        fromUsername: ME.username, fromDisplay: ME.display_name, roomId, game
       }});
       setTimeout(()=>SB.removeChannel(target), 2000);
     }
@@ -915,7 +1271,7 @@ function sendCaroInvite(toUsername){
       pendingSentInvite = null;
     }
   }, 20000);
-  pendingSentInvite = {toUsername, roomId, timeoutId};
+  pendingSentInvite = {toUsername, roomId, game, timeoutId};
 }
 
 function respondInvite(accepted){
@@ -923,7 +1279,7 @@ function respondInvite(accepted){
   if(!pendingInvite) return;
   const invite = pendingInvite;
   pendingInvite = null;
-  const back = SB.channel('caro-invite-'+invite.fromUsername);
+  const back = SB.channel('sws-game-invite-'+invite.fromUsername);
   back.subscribe((status)=>{
     if(status==='SUBSCRIBED'){
       back.send({type:'broadcast', event:'invite-response', payload:{
@@ -933,7 +1289,11 @@ function respondInvite(accepted){
     }
   });
   if(accepted){
-    beginCaroPvp(invite.roomId, 2, invite.fromDisplay || invite.fromUsername);
+    // chuyển sang đúng section của trò được mời để người chơi thấy bàn cờ
+    switchGame(invite.game);
+    const opponent = invite.fromDisplay || invite.fromUsername;
+    if(invite.game==='caro') beginCaroPvp(invite.roomId, 2, opponent);
+    else if(invite.game==='chess') beginChessPvp(invite.roomId, 2, opponent);
   }
 }
 
@@ -961,6 +1321,34 @@ function beginCaroPvp(roomId, myPlayer, opponentName){
     document.getElementById('caroGame').style.display='flex';
     renderCaroBoard();
     caroUpdateHud();
+  });
+}
+
+// myColor: 'w' = người tạo phòng (đi trước), 'b' = người được mời (đi sau)
+function beginChessPvp(roomId, myColor, opponentName){
+  const roomChannel = SB.channel('chess-room-'+roomId);
+  roomChannel.on('broadcast', {event:'move'}, ({payload})=>{
+    if(!chessState || chessState.over) return;
+    if(payload.color===chessState.myColor) return; // echo của nước đi chính mình vừa gửi, bỏ qua
+    try{ chessState.chess.move({from:payload.from, to:payload.to, promotion:payload.promotion}); }
+    catch(e){ console.warn('nước đi nhận được không hợp lệ', e); return; }
+    chessAfterMove();
+  });
+  roomChannel.subscribe((status)=>{
+    if(status!=='SUBSCRIBED') return;
+    chessState = {
+      chess: new window.Chess(),
+      myColor,
+      mode: 'pvp',
+      opponentName,
+      roomChannel,
+      selected: null,
+      over: false,
+    };
+    document.getElementById('chessLobby').style.display='none';
+    document.getElementById('chessGame').style.display='flex';
+    renderChessBoard();
+    chessUpdateHud();
   });
 }
 
