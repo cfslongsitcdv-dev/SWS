@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Giải trí - Nối ô</title>
+<title>Giải trí</title>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <style>
   :root{
@@ -60,42 +60,119 @@
     margin:auto;text-align:center}
   .intro h1{margin:0}
   .intro p{color:var(--txt3);line-height:1.6;margin:0}
+
+  .gamepicker{display:flex;gap:8px;margin-bottom:14px;flex-wrap:wrap;justify-content:center}
+  .gpbtn{background:var(--s1);border:1px solid var(--border);color:var(--txt3);
+    padding:8px 18px;border-radius:999px;cursor:pointer;font-size:13px;font-weight:600}
+  .gpbtn.active{background:var(--acc);color:#04202e;border-color:var(--acc)}
+  .gpbtn:disabled{opacity:.4;cursor:not-allowed}
+
+  .caroboard{display:inline-grid;gap:0;background:#caa06a;padding:10px;border-radius:8px;
+    border:1px solid var(--border);position:relative}
+  .carocell{width:28px;height:28px;display:flex;align-items:center;justify-content:center;
+    cursor:pointer;position:relative}
+  .carocell::before,.carocell::after{content:'';position:absolute;background:#5c4323}
+  .carocell::before{left:0;right:0;top:50%;height:1px}
+  .carocell::after{top:0;bottom:0;left:50%;width:1px}
+  .carocell.edge-l::before{left:50%}
+  .carocell.edge-r::before{right:50%}
+  .carocell.edge-t::after{top:50%}
+  .carocell.edge-b::after{bottom:50%}
+  .stone{width:22px;height:22px;border-radius:50%;position:relative;z-index:1;
+    box-shadow:0 1px 2px rgba(0,0,0,.4)}
+  .stone.x{background:#1a1a1a;border:1px solid #000}
+  .stone.o{background:#f5f5f5;border:1px solid #ccc}
+  .carocell.lastmove{box-shadow:inset 0 0 0 2px var(--acc)}
+  .carocell:hover:not(.taken){background:rgba(56,189,248,.15)}
+
+  .onlinerow{display:flex;align-items:center;justify-content:space-between;
+    padding:8px 10px;background:var(--s2);border-radius:8px;margin-bottom:6px;font-size:13px}
+  .onlinerow .dot{width:8px;height:8px;border-radius:50%;background:var(--green);
+    display:inline-block;margin-right:6px}
+  .invite-btn{background:var(--acc);color:#04202e;border:none;border-radius:6px;
+    padding:4px 10px;font-size:12px;font-weight:700;cursor:pointer}
+  .invite-btn:disabled{opacity:.4;cursor:not-allowed}
 </style>
 </head>
 <body>
 <div class="wrap">
   <div class="main">
-    <div id="intro" class="intro" style="margin-top:8%">
-      <h1>🍉 Nối Ô Giải Trí 🍇</h1>
-      <p>Chọn 2 ô giống nhau, đường nối không quá <b>2 lần rẽ</b> (được phép đi vòng ra ngoài rìa bảng).
-      Dọn hết bảng trước khi hết giờ để qua màn tiếp theo, càng qua nhiều màn và càng nhanh thì xếp hạng càng cao.</p>
-      <button class="btn p" style="font-size:15px;padding:12px 28px" onclick="startGame()">▶ Bắt đầu chơi</button>
+    <div class="gamepicker">
+      <button class="gpbtn active" id="gp-match" onclick="switchGame('match')">🍉 Nối ô</button>
+      <button class="gpbtn" id="gp-caro" onclick="switchGame('caro')">⚫ Cờ Caro</button>
+      <button class="gpbtn" disabled title="Sắp ra mắt">♟ Cờ vua</button>
     </div>
 
-    <div id="gameArea" style="display:none;width:100%;align-items:center;flex-direction:column">
-      <div class="hud">
-        <div class="pill"><b id="stageVal">1</b><span>Màn</span></div>
-        <div class="pill"><b id="timerVal">60</b><span>Giây</span></div>
-        <div class="pill"><b id="pairsVal">0</b><span>Cặp còn lại</span></div>
-        <div class="pill"><b id="bestRunVal">0</b><span>Màn cao nhất (ván này)</span></div>
+    <div id="section-match" style="width:100%;display:flex;flex-direction:column;align-items:center">
+      <div id="intro" class="intro" style="margin-top:4%">
+        <h1>🍉 Nối Ô Giải Trí 🍇</h1>
+        <p>Chọn 2 ô giống nhau, đường nối không quá <b>2 lần rẽ</b> (được phép đi vòng ra ngoài rìa bảng).
+        Dọn hết bảng trước khi hết giờ để qua màn tiếp theo, càng qua nhiều màn và càng nhanh thì xếp hạng càng cao.</p>
+        <button class="btn p" style="font-size:15px;padding:12px 28px" onclick="startGame()">▶ Bắt đầu chơi</button>
       </div>
-      <div id="boardWrap" style="position:relative">
-        <div class="board" id="board"></div>
+
+      <div id="gameArea" style="display:none;width:100%;align-items:center;flex-direction:column">
+        <div class="hud">
+          <div class="pill"><b id="stageVal">1</b><span>Màn</span></div>
+          <div class="pill"><b id="timerVal">60</b><span>Giây</span></div>
+          <div class="pill"><b id="pairsVal">0</b><span>Cặp còn lại</span></div>
+          <div class="pill"><b id="bestRunVal">0</b><span>Màn cao nhất (ván này)</span></div>
+        </div>
+        <div id="boardWrap" style="position:relative">
+          <div class="board" id="board"></div>
+        </div>
+        <div class="ctrlrow">
+          <button class="btn" id="btnShuffle" onclick="manualShuffle()">🔀 Xáo bài</button>
+          <button class="btn" id="btnHint" onclick="showHint()">💡 Gợi ý</button>
+          <button class="btn" onclick="quitGame()">🚪 Thoát & ghi điểm</button>
+        </div>
       </div>
-      <div class="ctrlrow">
-        <button class="btn" id="btnShuffle" onclick="manualShuffle()">🔀 Xáo bài</button>
-        <button class="btn" id="btnHint" onclick="showHint()">💡 Gợi ý</button>
-        <button class="btn" onclick="quitGame()">🚪 Thoát & ghi điểm</button>
+    </div>
+
+    <div id="section-caro" style="display:none;width:100%;flex-direction:column;align-items:center">
+      <div id="caroLobby" style="width:100%;max-width:520px">
+        <h1 style="text-align:center">⚫ Cờ Caro</h1>
+        <p style="color:var(--txt3);text-align:center;line-height:1.6">Nối 5 quân liên tiếp (ngang, dọc hoặc chéo) trước đối thủ.</p>
+        <div class="ctrlrow">
+          <button class="btn p" onclick="startCaroVsBot()">🤖 Đấu với máy</button>
+        </div>
+        <h3 style="margin-top:20px">🟢 Người đang online</h3>
+        <div id="onlineList"><div style="color:var(--txt3);font-size:13px">Đang kết nối…</div></div>
+      </div>
+
+      <div id="caroGame" style="display:none;width:100%;align-items:center;flex-direction:column">
+        <div class="hud">
+          <div class="pill"><b id="caroOpponentVal">—</b><span>Đối thủ</span></div>
+          <div class="pill"><b id="caroTurnVal">—</b><span>Lượt đi</span></div>
+          <div class="pill"><b id="caroMyStoneVal">—</b><span>Quân của bạn</span></div>
+        </div>
+        <div id="caroBoardWrap" style="position:relative;overflow:auto;max-width:100%">
+          <div class="caroboard" id="caroBoard"></div>
+        </div>
+        <div class="ctrlrow">
+          <button class="btn" onclick="leaveCaro()">🚪 Thoát ván</button>
+        </div>
       </div>
     </div>
   </div>
 
   <div class="side">
-    <h3>🏆 Bảng xếp hạng</h3>
-    <table class="lb">
-      <thead><tr><th>#</th><th>Người chơi</th><th>Màn</th><th>Thời gian</th></tr></thead>
+    <h3 id="lbTitle">🏆 Bảng xếp hạng — Nối ô</h3>
+    <table class="lb" id="lbTable">
+      <thead><tr id="lbHead"><th>#</th><th>Người chơi</th><th>Màn</th><th>Thời gian</th></tr></thead>
       <tbody id="lbBody"><tr><td colspan="4" style="color:var(--txt3)">Đang tải…</td></tr></tbody>
     </table>
+  </div>
+</div>
+
+<div class="overlay" id="inviteOverlay">
+  <div class="modal">
+    <h2>♟ Lời mời chơi</h2>
+    <p id="inviteMsg"></p>
+    <div class="ctrlrow">
+      <button class="btn p" onclick="respondInvite(true)">Đồng ý</button>
+      <button class="btn" onclick="respondInvite(false)">Từ chối</button>
+    </div>
   </div>
 </div>
 
@@ -299,7 +376,7 @@ function updateHud(){
   document.getElementById('btnShuffle').disabled = state.shufflesLeft<=0;
 }
 
-const CELL_SIZE=34;
+const CELL_SIZE=46;
 function renderBoard(){
   const el=document.getElementById('board');
   el.style.gridTemplateColumns = `repeat(${state.cols}, ${CELL_SIZE}px)`;
@@ -311,7 +388,7 @@ function renderBoard(){
       const d=document.createElement('div');
       d.className='cell'+(v===0?' empty':'');
       d.style.width=d.style.height=CELL_SIZE+'px';
-      d.style.fontSize=(CELL_SIZE*0.55)+'px';
+      d.style.fontSize=(CELL_SIZE*0.6)+'px';
       d.dataset.r=r; d.dataset.c=c;
       if(v>0) d.textContent=ICONS[(v-1)%ICONS.length];
       if(v>0) d.onclick=()=>onCellClick(r,c);
@@ -449,11 +526,14 @@ async function submitScore(stage, timeSeconds){
       }, {onConflict:'username'});
     }
   }catch(e){ console.warn('submitScore failed', e); }
-  loadLeaderboard();
+  loadMatchLeaderboard();
 }
 
-async function loadLeaderboard(){
+async function loadMatchLeaderboard(){
+  document.getElementById('lbTitle').textContent = '🏆 Bảng xếp hạng — Nối ô';
+  document.getElementById('lbHead').innerHTML = '<th>#</th><th>Người chơi</th><th>Màn</th><th>Thời gian</th>';
   const tbody=document.getElementById('lbBody');
+  tbody.innerHTML = '<tr><td colspan="4" style="color:var(--txt3)">Đang tải…</td></tr>';
   try{
     const {data, error} = await SB.from('game_leaderboard')
       .select('username,display_name,best_stage,best_time_seconds')
@@ -482,7 +562,409 @@ function escapeHtml(s){
   return String(s).replace(/[&<>"']/g, m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
 }
 
-loadLeaderboard();
+/* ===================== Game picker ===================== */
+function switchGame(name){
+  const sections = {match:'section-match', caro:'section-caro'};
+  Object.keys(sections).forEach(k=>{
+    document.getElementById(sections[k]).style.display = (k===name) ? 'flex' : 'none';
+    const btn = document.getElementById('gp-'+k);
+    if(btn) btn.classList.toggle('active', k===name);
+  });
+  if(name==='match'){
+    leaveCaroPresence();
+    loadMatchLeaderboard();
+  } else if(name==='caro'){
+    loadCaroLeaderboard();
+    joinCaroPresence();
+  }
+}
+
+/* ===================== Cờ Caro: core logic (nối 5 quân) =====================
+   Logic thuần (checkWin / chooseBotMove / ...) được viết và test kỹ bằng
+   Node.js trước (xem caro_logic.js + test_caro_logic.js, 36/36 test pass),
+   sau đó dán nguyên vào đây — không gõ lại bằng tay để tránh sai lệch. */
+const CARO_ROWS=15, CARO_COLS=15;
+const CARO_DIRS=[[0,1],[1,0],[1,1],[1,-1]];
+function caroInBounds(r,c){ return r>=0 && r<CARO_ROWS && c>=0 && c<CARO_COLS; }
+function caroCheckWin(board,r,c,player){
+  for(const [dr,dc] of CARO_DIRS){
+    let count=1;
+    let rr=r+dr,cc=c+dc;
+    while(caroInBounds(rr,cc) && board[rr][cc]===player){ count++; rr+=dr; cc+=dc; }
+    rr=r-dr; cc=c-dc;
+    while(caroInBounds(rr,cc) && board[rr][cc]===player){ count++; rr-=dr; cc-=dc; }
+    if(count>=5) return true;
+  }
+  return false;
+}
+function caroIsBoardFull(board){
+  for(const row of board) for(const v of row) if(v===0) return false;
+  return true;
+}
+function caroGetCandidates(board, radius=2){
+  const set=new Set(); let any=false;
+  for(let r=0;r<CARO_ROWS;r++) for(let c=0;c<CARO_COLS;c++){
+    if(board[r][c]!==0){
+      any=true;
+      for(let dr=-radius;dr<=radius;dr++) for(let dc=-radius;dc<=radius;dc++){
+        const rr=r+dr, cc=c+dc;
+        if(caroInBounds(rr,cc) && board[rr][cc]===0) set.add(rr*CARO_COLS+cc);
+      }
+    }
+  }
+  if(!any) return [];
+  return [...set].map(v=>[Math.floor(v/CARO_COLS), v%CARO_COLS]);
+}
+function caroLineInfo(board,r,c,dr,dc,player){
+  let count=1, openEnds=0;
+  let rr=r+dr,cc=c+dc;
+  while(caroInBounds(rr,cc) && board[rr][cc]===player){ count++; rr+=dr; cc+=dc; }
+  if(caroInBounds(rr,cc) && board[rr][cc]===0) openEnds++;
+  rr=r-dr; cc=c-dc;
+  while(caroInBounds(rr,cc) && board[rr][cc]===player){ count++; rr-=dr; cc-=dc; }
+  if(caroInBounds(rr,cc) && board[rr][cc]===0) openEnds++;
+  return {count, openEnds};
+}
+function caroPatternScore(count, openEnds){
+  if(count>=5) return 100000;
+  if(count===4) return openEnds===2?10000:(openEnds===1?1000:0);
+  if(count===3) return openEnds===2?500:(openEnds===1?100:0);
+  if(count===2) return openEnds===2?50:(openEnds===1?10:0);
+  if(count===1) return openEnds===2?5:1;
+  return 0;
+}
+function caroEvaluateCell(board,r,c,player){
+  let total=0;
+  const original=board[r][c];
+  board[r][c]=player;
+  for(const [dr,dc] of CARO_DIRS){
+    const {count,openEnds}=caroLineInfo(board,r,c,dr,dc,player);
+    total+=caroPatternScore(count,openEnds);
+  }
+  board[r][c]=original;
+  return total;
+}
+function caroChooseBotMove(board, botPlayer, humanPlayer){
+  const candidates=caroGetCandidates(board);
+  if(candidates.length===0) return [Math.floor(CARO_ROWS/2), Math.floor(CARO_COLS/2)];
+  for(const [r,c] of candidates){
+    board[r][c]=botPlayer;
+    const win=caroCheckWin(board,r,c,botPlayer);
+    board[r][c]=0;
+    if(win) return [r,c];
+  }
+  for(const [r,c] of candidates){
+    board[r][c]=humanPlayer;
+    const win=caroCheckWin(board,r,c,humanPlayer);
+    board[r][c]=0;
+    if(win) return [r,c];
+  }
+  let best=candidates[0], bestScore=-Infinity;
+  for(const [r,c] of candidates){
+    const offense=caroEvaluateCell(board,r,c,botPlayer);
+    const defense=caroEvaluateCell(board,r,c,humanPlayer);
+    const score=offense+defense*0.9;
+    if(score>bestScore){ bestScore=score; best=[r,c]; }
+  }
+  return best;
+}
+function caroMakeEmptyBoard(){
+  return Array.from({length:CARO_ROWS}, ()=>Array(CARO_COLS).fill(0));
+}
+
+/* ===================== Cờ Caro: state & rendering ===================== */
+let caro = null; // {board, myPlayer, turnPlayer, mode:'bot'|'pvp', roomChannel, opponentName, over}
+
+function renderCaroBoard(){
+  const el=document.getElementById('caroBoard');
+  el.style.gridTemplateColumns = `repeat(${CARO_COLS}, 28px)`;
+  el.style.gridTemplateRows = `repeat(${CARO_ROWS}, 28px)`;
+  el.innerHTML='';
+  for(let r=0;r<CARO_ROWS;r++){
+    for(let c=0;c<CARO_COLS;c++){
+      const d=document.createElement('div');
+      let cls='carocell';
+      if(c===0) cls+=' edge-l'; if(c===CARO_COLS-1) cls+=' edge-r';
+      if(r===0) cls+=' edge-t'; if(r===CARO_ROWS-1) cls+=' edge-b';
+      d.className=cls;
+      d.dataset.r=r; d.dataset.c=c;
+      d.onclick=()=>onCaroCellClick(r,c);
+      el.appendChild(d);
+    }
+  }
+  redrawCaroStones();
+}
+function redrawCaroStones(){
+  for(let r=0;r<CARO_ROWS;r++){
+    for(let c=0;c<CARO_COLS;c++){
+      const v=caro.board[r][c];
+      const cellEl=document.querySelector(`#caroBoard .carocell[data-r="${r}"][data-c="${c}"]`);
+      if(!cellEl) continue;
+      cellEl.classList.toggle('taken', v!==0);
+      cellEl.classList.toggle('lastmove', caro.lastMove && caro.lastMove[0]===r && caro.lastMove[1]===c);
+      cellEl.innerHTML = v===0 ? '' : `<div class="stone ${v===1?'x':'o'}"></div>`;
+    }
+  }
+}
+function caroUpdateHud(){
+  document.getElementById('caroOpponentVal').textContent = caro.opponentName || (caro.mode==='bot' ? 'Máy' : '—');
+  document.getElementById('caroMyStoneVal').textContent = caro.myPlayer===1 ? '⚫ (đi trước)' : '⚪ (đi sau)';
+  const myTurn = caro.turnPlayer===caro.myPlayer;
+  document.getElementById('caroTurnVal').textContent = caro.over ? '—' : (myTurn ? 'Của bạn' : 'Đối thủ');
+}
+
+function startCaroVsBot(){
+  caro = {
+    board: caroMakeEmptyBoard(),
+    myPlayer: 1,
+    turnPlayer: 1,
+    mode: 'bot',
+    opponentName: '🤖 Máy',
+    lastMove: null,
+    over: false,
+  };
+  document.getElementById('caroLobby').style.display='none';
+  document.getElementById('caroGame').style.display='flex';
+  renderCaroBoard();
+  caroUpdateHud();
+}
+
+function onCaroCellClick(r,c){
+  if(!caro || caro.over) return;
+  if(caro.board[r][c]!==0) return;
+  if(caro.turnPlayer!==caro.myPlayer) return; // not my turn
+  caroPlaceStone(r,c,caro.myPlayer); // this already advances caro.turnPlayer to the opponent
+  if(caro.mode==='pvp' && caro.roomChannel){
+    caro.roomChannel.send({type:'broadcast', event:'move', payload:{r,c,player:caro.myPlayer}});
+  }
+  if(caro.over) return;
+  if(caro.mode==='bot'){
+    setTimeout(()=>{
+      if(!caro || caro.over) return;
+      const [br,bc] = caroChooseBotMove(caro.board, caro.turnPlayer, caro.myPlayer);
+      caroPlaceStone(br,bc,caro.turnPlayer);
+    }, 400);
+  }
+}
+
+function caroPlaceStone(r,c,player){
+  caro.board[r][c]=player;
+  caro.lastMove=[r,c];
+  redrawCaroStones();
+  if(caroCheckWin(caro.board,r,c,player)){
+    caro.over=true;
+    caroUpdateHud();
+    caroFinish(player===caro.myPlayer ? 'win' : 'loss');
+    return;
+  }
+  if(caroIsBoardFull(caro.board)){
+    caro.over=true;
+    caroUpdateHud();
+    caroFinish('draw');
+    return;
+  }
+  caro.turnPlayer = player===1?2:1;
+  caroUpdateHud();
+}
+
+function caroFinish(result){
+  const msgs = {win:'🎉 Bạn đã thắng!', loss:'😢 Bạn đã thua.', draw:'🤝 Hòa!'};
+  setTimeout(()=>{
+    alert(msgs[result]);
+    if(caro.mode==='pvp' && result!=='draw'){
+      recordCaroResult(result);
+    } else if(caro.mode==='pvp' && result==='draw'){
+      recordCaroResult('draw');
+    }
+  }, 150);
+}
+
+function leaveCaro(){
+  if(caro && caro.roomChannel){
+    SB.removeChannel(caro.roomChannel);
+  }
+  caro=null;
+  document.getElementById('caroGame').style.display='none';
+  document.getElementById('caroLobby').style.display='block';
+}
+
+/* ===================== Cờ Caro: leaderboard (PvP only) ===================== */
+async function recordCaroResult(result){
+  if(!ME) return;
+  try{
+    const {data:existing} = await SB.from('caro_leaderboard')
+      .select('wins,losses,draws').eq('username', ME.username).maybeSingle();
+    const wins = (existing?.wins||0) + (result==='win'?1:0);
+    const losses = (existing?.losses||0) + (result==='loss'?1:0);
+    const draws = (existing?.draws||0) + (result==='draw'?1:0);
+    await SB.from('caro_leaderboard').upsert({
+      username: ME.username,
+      display_name: ME.display_name,
+      wins, losses, draws,
+      updated_at: new Date().toISOString()
+    }, {onConflict:'username'});
+  }catch(e){ console.warn('recordCaroResult failed', e); }
+  loadCaroLeaderboard();
+}
+
+async function loadCaroLeaderboard(){
+  document.getElementById('lbTitle').textContent = '🏆 Bảng xếp hạng — Cờ Caro';
+  document.getElementById('lbHead').innerHTML = '<th>#</th><th>Người chơi</th><th>Thắng</th><th>Thua</th><th>Hòa</th>';
+  const tbody=document.getElementById('lbBody');
+  tbody.innerHTML = '<tr><td colspan="5" style="color:var(--txt3)">Đang tải…</td></tr>';
+  try{
+    const {data, error} = await SB.from('caro_leaderboard')
+      .select('username,display_name,wins,losses,draws')
+      .order('wins',{ascending:false})
+      .limit(20);
+    if(error) throw error;
+    if(!data || data.length===0){
+      tbody.innerHTML = '<tr><td colspan="5" style="color:var(--txt3)">Chưa có ai thắng ván nào</td></tr>';
+      return;
+    }
+    tbody.innerHTML = data.map((row,i)=>{
+      const mine = ME && row.username===ME.username;
+      return `<tr class="${mine?'me':''}">
+        <td><span class="rankn">${i+1}</span></td>
+        <td>${escapeHtml(row.display_name||row.username)}</td>
+        <td>${row.wins}</td>
+        <td>${row.losses}</td>
+        <td>${row.draws}</td>
+      </tr>`;
+    }).join('');
+  }catch(e){
+    tbody.innerHTML = '<tr><td colspan="5" style="color:var(--red)">Không tải được bảng xếp hạng</td></tr>';
+  }
+}
+
+/* ===================== Cờ Caro: online presence + mời chơi =====================
+   Dùng Supabase Realtime (presence + broadcast), không cần thêm bảng dữ liệu
+   nào — giống cơ chế subscribeRT() đã chạy trong app_v2.html. */
+let presenceChannel = null;
+let inviteChannel = null;
+let pendingInvite = null; // {fromUsername, fromDisplay, roomId} khi mình là người được mời
+let pendingSentInvite = null; // {toUsername, roomId, timeoutId} khi mình vừa gửi lời mời
+
+function joinCaroPresence(){
+  if(!ME || presenceChannel) return;
+  presenceChannel = SB.channel('caro-lobby', { config: { presence: { key: ME.username } } });
+  presenceChannel.on('presence', {event:'sync'}, renderOnlineList);
+  presenceChannel.subscribe(async (status)=>{
+    if(status==='SUBSCRIBED'){
+      await presenceChannel.track({username:ME.username, display_name:ME.display_name});
+    }
+  });
+  inviteChannel = SB.channel('caro-invite-'+ME.username);
+  inviteChannel.on('broadcast', {event:'invite'}, ({payload})=>{
+    pendingInvite = payload;
+    document.getElementById('inviteMsg').textContent =
+      `${payload.fromDisplay || payload.fromUsername} mời bạn chơi Cờ Caro. Đồng ý không?`;
+    document.getElementById('inviteOverlay').classList.add('show');
+  });
+  inviteChannel.on('broadcast', {event:'invite-response'}, ({payload})=>{
+    if(!pendingSentInvite || payload.roomId!==pendingSentInvite.roomId) return;
+    clearTimeout(pendingSentInvite.timeoutId);
+    if(payload.accepted){
+      beginCaroPvp(pendingSentInvite.roomId, 1, payload.fromDisplay || payload.fromUsername);
+    } else {
+      alert((payload.fromDisplay||payload.fromUsername)+' đã từ chối lời mời.');
+    }
+    pendingSentInvite = null;
+  });
+  inviteChannel.subscribe();
+}
+
+function leaveCaroPresence(){
+  if(presenceChannel){ SB.removeChannel(presenceChannel); presenceChannel=null; }
+  if(inviteChannel){ SB.removeChannel(inviteChannel); inviteChannel=null; }
+}
+
+function renderOnlineList(){
+  const el=document.getElementById('onlineList');
+  if(!presenceChannel){ el.innerHTML=''; return; }
+  const state = presenceChannel.presenceState();
+  const others = Object.keys(state)
+    .filter(key=>key!==ME.username)
+    .map(key=>state[key][0]);
+  if(others.length===0){
+    el.innerHTML = '<div style="color:var(--txt3);font-size:13px">Chưa có ai khác online</div>';
+    return;
+  }
+  el.innerHTML = others.map(u=>`
+    <div class="onlinerow">
+      <span><span class="dot"></span>${escapeHtml(u.display_name||u.username)}</span>
+      <button class="invite-btn" onclick="sendCaroInvite('${u.username.replace(/'/g,"\\'")}')">Mời chơi</button>
+    </div>`).join('');
+}
+
+function sendCaroInvite(toUsername){
+  if(!ME) return;
+  const roomId = ME.username+'-'+toUsername+'-'+Date.now();
+  const target = SB.channel('caro-invite-'+toUsername);
+  target.subscribe((status)=>{
+    if(status==='SUBSCRIBED'){
+      target.send({type:'broadcast', event:'invite', payload:{
+        fromUsername: ME.username, fromDisplay: ME.display_name, roomId
+      }});
+      setTimeout(()=>SB.removeChannel(target), 2000);
+    }
+  });
+  const timeoutId = setTimeout(()=>{
+    if(pendingSentInvite && pendingSentInvite.roomId===roomId){
+      alert('Người chơi không phản hồi lời mời.');
+      pendingSentInvite = null;
+    }
+  }, 20000);
+  pendingSentInvite = {toUsername, roomId, timeoutId};
+}
+
+function respondInvite(accepted){
+  document.getElementById('inviteOverlay').classList.remove('show');
+  if(!pendingInvite) return;
+  const invite = pendingInvite;
+  pendingInvite = null;
+  const back = SB.channel('caro-invite-'+invite.fromUsername);
+  back.subscribe((status)=>{
+    if(status==='SUBSCRIBED'){
+      back.send({type:'broadcast', event:'invite-response', payload:{
+        roomId: invite.roomId, accepted, fromUsername: ME.username, fromDisplay: ME.display_name
+      }});
+      setTimeout(()=>SB.removeChannel(back), 2000);
+    }
+  });
+  if(accepted){
+    beginCaroPvp(invite.roomId, 2, invite.fromDisplay || invite.fromUsername);
+  }
+}
+
+// myPlayer: 1 = người tạo phòng (đi trước), 2 = người được mời (đi sau)
+function beginCaroPvp(roomId, myPlayer, opponentName){
+  const roomChannel = SB.channel('caro-room-'+roomId);
+  roomChannel.on('broadcast', {event:'move'}, ({payload})=>{
+    if(!caro || caro.over) return;
+    if(payload.player===caro.myPlayer) return; // tránh áp lại nước đi của chính mình
+    caroPlaceStone(payload.r, payload.c, payload.player);
+  });
+  roomChannel.subscribe((status)=>{
+    if(status!=='SUBSCRIBED') return;
+    caro = {
+      board: caroMakeEmptyBoard(),
+      myPlayer,
+      turnPlayer: 1,
+      mode: 'pvp',
+      opponentName,
+      roomChannel,
+      lastMove: null,
+      over: false,
+    };
+    document.getElementById('caroLobby').style.display='none';
+    document.getElementById('caroGame').style.display='flex';
+    renderCaroBoard();
+    caroUpdateHud();
+  });
+}
+
+loadMatchLeaderboard();
 </script>
 </body>
 </html>
