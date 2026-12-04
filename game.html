@@ -1,0 +1,488 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Giải trí - Nối ô</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+  :root{
+    --bg:#0f172a; --s1:#1e293b; --s2:#172033; --border:#2d3b53;
+    --acc:#38bdf8; --green:#22c55e; --amber:#f59e0b; --red:#ef4444;
+    --txt:#e5e7eb; --txt3:#8b96a8;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%;margin:0;background:var(--bg);color:var(--txt);
+    font-family:-apple-system,Segoe UI,Roboto,Arial,sans-serif;overflow:hidden}
+  .wrap{display:flex;height:100vh}
+  .main{flex:1;display:flex;flex-direction:column;align-items:center;padding:14px;overflow:auto}
+  .hud{display:flex;gap:14px;align-items:center;flex-wrap:wrap;justify-content:center;
+    margin-bottom:10px;width:100%;max-width:900px}
+  .pill{background:var(--s1);border:1px solid var(--border);border-radius:10px;
+    padding:8px 14px;font-size:13px;display:flex;flex-direction:column;align-items:center;min-width:76px}
+  .pill b{font-size:18px;font-family:ui-monospace,Consolas,monospace}
+  .pill span{color:var(--txt3);font-size:11px;margin-top:2px}
+  #timerVal.warn{color:var(--amber)}
+  #timerVal.danger{color:var(--red)}
+  .board{display:grid;gap:4px;background:var(--s2);padding:8px;border-radius:12px;
+    border:1px solid var(--border);position:relative;touch-action:manipulation}
+  .cell{display:flex;align-items:center;justify-content:center;border-radius:6px;
+    background:var(--s1);cursor:pointer;user-select:none;font-size:20px;
+    border:2px solid transparent;transition:transform .08s,background .12s}
+  .cell.empty{visibility:hidden;cursor:default}
+  .cell.sel{border-color:var(--acc);background:#113049;transform:scale(1.06)}
+  .cell.hint{border-color:var(--green);animation:pulse 0.9s ease-in-out infinite}
+  .cell.bad{background:var(--red)!important}
+  @keyframes pulse{0%,100%{box-shadow:0 0 0 0 rgba(34,197,94,.55)}50%{box-shadow:0 0 0 6px rgba(34,197,94,0)}}
+  svg.pathLayer{position:absolute;left:8px;top:8px;pointer-events:none}
+  .ctrlrow{display:flex;gap:10px;margin-top:12px;flex-wrap:wrap;justify-content:center}
+  .btn{background:var(--s1);border:1px solid var(--border);color:var(--txt);
+    padding:9px 16px;border-radius:8px;cursor:pointer;font-size:13px;font-weight:600}
+  .btn:hover{border-color:var(--acc)}
+  .btn:disabled{opacity:.4;cursor:not-allowed}
+  .btn.p{background:var(--acc);color:#04202e;border-color:var(--acc)}
+  .side{width:280px;background:var(--s1);border-left:1px solid var(--border);
+    padding:16px;overflow:auto}
+  .side h3{margin:0 0 10px;font-size:14px;color:var(--txt3);text-transform:uppercase;letter-spacing:.05em}
+  table.lb{width:100%;border-collapse:collapse;font-size:12.5px}
+  table.lb th,table.lb td{padding:6px 4px;border-bottom:1px solid var(--border);text-align:left}
+  table.lb th{color:var(--txt3);font-weight:600}
+  table.lb tr.me td{color:var(--acc);font-weight:700}
+  .rankn{display:inline-block;width:20px;text-align:center;color:var(--txt3)}
+  .overlay{position:fixed;inset:0;background:rgba(0,0,0,.6);display:none;
+    align-items:center;justify-content:center;z-index:50}
+  .overlay.show{display:flex}
+  .modal{background:var(--s1);border:1px solid var(--border);border-radius:14px;
+    padding:28px 32px;max-width:380px;text-align:center}
+  .modal h2{margin:0 0 8px}
+  .modal p{color:var(--txt3);margin:6px 0 18px;line-height:1.5}
+  .intro{display:flex;flex-direction:column;align-items:center;gap:12px;max-width:420px;
+    margin:auto;text-align:center}
+  .intro h1{margin:0}
+  .intro p{color:var(--txt3);line-height:1.6;margin:0}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="main">
+    <div id="intro" class="intro" style="margin-top:8%">
+      <h1>🍉 Nối Ô Giải Trí 🍇</h1>
+      <p>Chọn 2 ô giống nhau, đường nối không quá <b>2 lần rẽ</b> (được phép đi vòng ra ngoài rìa bảng).
+      Dọn hết bảng trước khi hết giờ để qua màn tiếp theo, càng qua nhiều màn và càng nhanh thì xếp hạng càng cao.</p>
+      <button class="btn p" style="font-size:15px;padding:12px 28px" onclick="startGame()">▶ Bắt đầu chơi</button>
+    </div>
+
+    <div id="gameArea" style="display:none;width:100%;align-items:center;flex-direction:column">
+      <div class="hud">
+        <div class="pill"><b id="stageVal">1</b><span>Màn</span></div>
+        <div class="pill"><b id="timerVal">60</b><span>Giây</span></div>
+        <div class="pill"><b id="pairsVal">0</b><span>Cặp còn lại</span></div>
+        <div class="pill"><b id="bestRunVal">0</b><span>Màn cao nhất (ván này)</span></div>
+      </div>
+      <div id="boardWrap" style="position:relative">
+        <div class="board" id="board"></div>
+      </div>
+      <div class="ctrlrow">
+        <button class="btn" id="btnShuffle" onclick="manualShuffle()">🔀 Xáo bài</button>
+        <button class="btn" id="btnHint" onclick="showHint()">💡 Gợi ý</button>
+        <button class="btn" onclick="quitGame()">🚪 Thoát & ghi điểm</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="side">
+    <h3>🏆 Bảng xếp hạng</h3>
+    <table class="lb">
+      <thead><tr><th>#</th><th>Người chơi</th><th>Màn</th><th>Thời gian</th></tr></thead>
+      <tbody id="lbBody"><tr><td colspan="4" style="color:var(--txt3)">Đang tải…</td></tr></tbody>
+    </table>
+  </div>
+</div>
+
+<div class="overlay" id="endOverlay">
+  <div class="modal">
+    <h2 id="endTitle">Kết thúc</h2>
+    <p id="endMsg"></p>
+    <button class="btn p" onclick="closeEndModal()">Đóng</button>
+    <button class="btn" onclick="restartGame()">Chơi lại</button>
+  </div>
+</div>
+
+<script>
+/* ===================== Supabase ===================== */
+const SB = supabase.createClient(
+  'https://axwodulznnmvxpalkkjn.supabase.co',
+  'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF4d29kdWx6bm5tdnhwYWxra2puIiwicm9sZSI6ImFub24iLCJpYXQiOjE3Nzg0MjMxNTIsImV4cCI6MjA5Mzk5OTE1Mn0.lqNzb7BMJDG5ouD1mDnDSUuU6voL81LIH39BNO_39KI'
+);
+
+function currentUser(){
+  try{
+    const raw = localStorage.getItem('su');
+    if(!raw) return null;
+    const u = JSON.parse(raw);
+    return { username: u.username || 'unknown', display_name: u.display_name || u.username || 'Ẩn danh' };
+  }catch(e){ return null; }
+}
+const ME = currentUser();
+
+/* ===================== Path-finding (<=2 bends, border routing) ===================== */
+function makeEmptyChecker(board, rows, cols){
+  return function isEmptyRaw(r,c){
+    if(r<-1||r>rows||c<-1||c>cols) return false;
+    if(r===-1||r===rows||c===-1||c===cols) return true;
+    return board[r][c]===0;
+  };
+}
+function clearStraight(r1,c1,r2,c2,isEmpty){
+  if(r1===r2){
+    const lo=Math.min(c1,c2), hi=Math.max(c1,c2);
+    for(let c=lo+1;c<hi;c++) if(!isEmpty(r1,c)) return false;
+    return true;
+  }
+  if(c1===c2){
+    const lo=Math.min(r1,r2), hi=Math.max(r1,r2);
+    for(let r=lo+1;r<hi;r++) if(!isEmpty(r,c1)) return false;
+    return true;
+  }
+  return false;
+}
+function findPath(board,r1,c1,r2,c2){
+  const rows=board.length, cols=rows>0?board[0].length:0;
+  if(r1===r2 && c1===c2) return null;
+  if(board[r1][c1]!==board[r2][c2]) return null;
+  if(board[r1][c1]===0) return null;
+  const isEmptyRaw=makeEmptyChecker(board,rows,cols);
+  const isEmpty=(r,c)=> isEmptyRaw(r,c) || (r===r1&&c===c1) || (r===r2&&c===c2);
+
+  if((r1===r2||c1===c2) && clearStraight(r1,c1,r2,c2,isEmpty)){
+    return [{r:r1,c:c1},{r:r2,c:c2}];
+  }
+  const corners1=[{r:r1,c:c2},{r:r2,c:c1}];
+  for(const k of corners1){
+    if(isEmpty(k.r,k.c)){
+      if(clearStraight(r1,c1,k.r,k.c,isEmpty) && clearStraight(k.r,k.c,r2,c2,isEmpty)){
+        return [{r:r1,c:c1},{r:k.r,c:k.c},{r:r2,c:c2}];
+      }
+    }
+  }
+  for(let x=-1;x<=rows;x++){
+    if(!isEmpty(x,c1)||!isEmpty(x,c2)) continue;
+    if(clearStraight(r1,c1,x,c1,isEmpty) && clearStraight(x,c1,x,c2,isEmpty) && clearStraight(x,c2,r2,c2,isEmpty)){
+      return [{r:r1,c:c1},{r:x,c:c1},{r:x,c:c2},{r:r2,c:c2}];
+    }
+  }
+  for(let y=-1;y<=cols;y++){
+    if(!isEmpty(r1,y)||!isEmpty(r2,y)) continue;
+    if(clearStraight(r1,c1,r1,y,isEmpty) && clearStraight(r1,y,r2,y,isEmpty) && clearStraight(r2,y,r2,c2,isEmpty)){
+      return [{r:r1,c:c1},{r:r1,c:y},{r:r2,c:y},{r:r2,c:c2}];
+    }
+  }
+  return null;
+}
+function findAnyMove(board){
+  const rows=board.length, cols=rows>0?board[0].length:0;
+  const groups={};
+  for(let r=0;r<rows;r++) for(let c=0;c<cols;c++){
+    const v=board[r][c];
+    if(v===0) continue;
+    (groups[v]=groups[v]||[]).push([r,c]);
+  }
+  for(const v in groups){
+    const pts=groups[v];
+    for(let i=0;i<pts.length;i++){
+      for(let j=i+1;j<pts.length;j++){
+        const p=findPath(board,pts[i][0],pts[i][1],pts[j][0],pts[j][1]);
+        if(p) return {a:pts[i], b:pts[j], path:p};
+      }
+    }
+  }
+  return null;
+}
+
+/* ===================== Game state & stage config ===================== */
+const ICONS = ['🍉','🍇','🍓','🍒','🍑','🍍','🍋','🍈','🥝','🍌','🍏','🍐',
+                '🥕','🌽','🍄','🥦','🐱','🐶','🐵','🐸','🐷','🐼','🦊','🐧'];
+
+function stageConfig(n){
+  const step = Math.floor((n-1)/2);
+  const rows = Math.min(4 + step*2, 14);
+  const cols = Math.min(4 + step*2, 16);
+  const iconVariety = Math.min(5 + (n-1), ICONS.length);
+  const timeLimit = Math.min(60 + (n-1)*8, 240);
+  return {rows, cols, iconVariety, timeLimit};
+}
+
+let state = null; // {stage, board, rows, cols, timeLeft, pairsLeft, timerId, startedAt, elapsedBeforeStage, sel:[], shufflesLeft}
+
+function shuffle(arr){
+  for(let i=arr.length-1;i>0;i--){
+    const j=Math.floor(Math.random()*(i+1));
+    [arr[i],arr[j]]=[arr[j],arr[i]];
+  }
+  return arr;
+}
+
+function buildBoard(rows, cols, iconVariety){
+  const total = rows*cols;
+  const pairs = total/2;
+  let vals = [];
+  for(let i=0;i<pairs;i++){ const v=(i%iconVariety)+1; vals.push(v,v); }
+  shuffle(vals);
+  const board = [];
+  let idx=0;
+  for(let r=0;r<rows;r++){
+    const row=[];
+    for(let c=0;c<cols;c++){ row.push(vals[idx++]); }
+    board.push(row);
+  }
+  // ensure at least one solvable move exists initially; reshuffle if not (rare)
+  let tries=0;
+  while(!findAnyMove(board) && tries<20){
+    shuffle(vals);
+    idx=0;
+    for(let r=0;r<rows;r++) for(let c=0;c<cols;c++) board[r][c]=vals[idx++];
+    tries++;
+  }
+  return board;
+}
+
+function startGame(){
+  document.getElementById('intro').style.display='none';
+  document.getElementById('gameArea').style.display='flex';
+  state = {
+    stage: 1,
+    bestRunStage: 0,
+    elapsedBeforeStage: 0,
+    runStart: Date.now(),
+    sel: [],
+  };
+  loadStage(1);
+}
+function restartGame(){
+  closeEndModal();
+  startGame();
+}
+
+function loadStage(n){
+  const cfg = stageConfig(n);
+  state.stage = n;
+  state.rows = cfg.rows; state.cols = cfg.cols;
+  state.board = buildBoard(cfg.rows, cfg.cols, cfg.iconVariety);
+  state.pairsLeft = (cfg.rows*cfg.cols)/2;
+  state.timeLimit = cfg.timeLimit;
+  state.timeLeft = cfg.timeLimit;
+  state.sel = [];
+  state.shufflesLeft = 3;
+  document.getElementById('stageVal').textContent = n;
+  renderBoard();
+  updateHud();
+  if(state.timerId) clearInterval(state.timerId);
+  state.timerId = setInterval(tick, 1000);
+}
+
+function tick(){
+  state.timeLeft--;
+  updateHud();
+  if(state.timeLeft<=0){
+    clearInterval(state.timerId);
+    endRun(false);
+  }
+}
+
+function updateHud(){
+  const tEl=document.getElementById('timerVal');
+  tEl.textContent = state.timeLeft;
+  tEl.className = state.timeLeft<=10 ? 'danger' : (state.timeLeft<=25 ? 'warn' : '');
+  document.getElementById('pairsVal').textContent = state.pairsLeft;
+  document.getElementById('bestRunVal').textContent = state.bestRunStage;
+  document.getElementById('btnShuffle').textContent = `🔀 Xáo bài (${state.shufflesLeft})`;
+  document.getElementById('btnShuffle').disabled = state.shufflesLeft<=0;
+}
+
+const CELL_SIZE=34;
+function renderBoard(){
+  const el=document.getElementById('board');
+  el.style.gridTemplateColumns = `repeat(${state.cols}, ${CELL_SIZE}px)`;
+  el.style.gridTemplateRows = `repeat(${state.rows}, ${CELL_SIZE}px)`;
+  el.innerHTML='';
+  for(let r=0;r<state.rows;r++){
+    for(let c=0;c<state.cols;c++){
+      const v=state.board[r][c];
+      const d=document.createElement('div');
+      d.className='cell'+(v===0?' empty':'');
+      d.style.width=d.style.height=CELL_SIZE+'px';
+      d.style.fontSize=(CELL_SIZE*0.55)+'px';
+      d.dataset.r=r; d.dataset.c=c;
+      if(v>0) d.textContent=ICONS[(v-1)%ICONS.length];
+      if(v>0) d.onclick=()=>onCellClick(r,c);
+      el.appendChild(d);
+    }
+  }
+}
+
+function cellEl(r,c){ return document.querySelector(`.cell[data-r="${r}"][data-c="${c}"]`); }
+
+function onCellClick(r,c){
+  if(state.board[r][c]===0) return;
+  const key=[r,c];
+  if(state.sel.length===1 && state.sel[0][0]===r && state.sel[0][1]===c){
+    cellEl(r,c).classList.remove('sel');
+    state.sel=[];
+    return;
+  }
+  cellEl(r,c).classList.add('sel');
+  state.sel.push(key);
+  if(state.sel.length===2){
+    const [a,b]=state.sel;
+    const path=findPath(state.board,a[0],a[1],b[0],b[1]);
+    if(path){
+      drawPathFlash(path, true);
+      state.board[a[0]][a[1]]=0;
+      state.board[b[0]][b[1]]=0;
+      setTimeout(()=>{
+        cellEl(a[0],a[1]).classList.add('empty');
+        cellEl(b[0],b[1]).classList.add('empty');
+        cellEl(a[0],a[1]).classList.remove('sel');
+        cellEl(b[0],b[1]).classList.remove('sel');
+        state.pairsLeft--;
+        updateHud();
+        if(state.pairsLeft<=0){
+          clearStageSuccess();
+        } else if(!findAnyMove(state.board)){
+          autoReshuffleRemaining();
+        }
+      }, 220);
+    } else {
+      cellEl(a[0],a[1]).classList.add('bad');
+      cellEl(b[0],b[1]).classList.add('bad');
+      setTimeout(()=>{
+        cellEl(a[0],a[1]).classList.remove('sel','bad');
+        cellEl(b[0],b[1]).classList.remove('sel','bad');
+      }, 260);
+    }
+    state.sel=[];
+  }
+}
+
+function drawPathFlash(path){
+  // Lightweight visual: briefly outline the two endpoint cells (already handled by
+  // 'sel' class); a full SVG line isn't essential for playability, kept simple.
+}
+
+function clearStageSuccess(){
+  clearInterval(state.timerId);
+  state.bestRunStage = state.stage;
+  state.elapsedBeforeStage += (state.timeLimit - state.timeLeft);
+  const elapsedTotal = Math.round((Date.now()-state.runStart)/1000);
+  state.lastClearTime = elapsedTotal;
+  // brief pause then next stage
+  setTimeout(()=>loadStage(state.stage+1), 500);
+}
+
+function autoReshuffleRemaining(){
+  const remaining=[];
+  for(let r=0;r<state.rows;r++) for(let c=0;c<state.cols;c++) if(state.board[r][c]!==0) remaining.push(state.board[r][c]);
+  shuffle(remaining);
+  let idx=0;
+  for(let r=0;r<state.rows;r++) for(let c=0;c<state.cols;c++) if(state.board[r][c]!==0) state.board[r][c]=remaining[idx++];
+  renderBoard();
+}
+
+function manualShuffle(){
+  if(state.shufflesLeft<=0) return;
+  state.shufflesLeft--;
+  autoReshuffleRemaining();
+  updateHud();
+}
+
+function showHint(){
+  const mv=findAnyMove(state.board);
+  if(!mv) return;
+  const a=cellEl(mv.a[0],mv.a[1]), b=cellEl(mv.b[0],mv.b[1]);
+  a.classList.add('hint'); b.classList.add('hint');
+  setTimeout(()=>{ a.classList.remove('hint'); b.classList.remove('hint'); }, 1500);
+}
+
+function quitGame(){
+  if(state && state.timerId) clearInterval(state.timerId);
+  endRun(true);
+}
+
+function endRun(byTimeout){
+  const elapsedTotal = state.lastClearTime!=null ? state.lastClearTime : Math.round((Date.now()-state.runStart)/1000);
+  const stageReached = state.bestRunStage;
+  document.getElementById('gameArea').style.display='none';
+  document.getElementById('endTitle').textContent = byTimeout ? '⏱ Hết giờ!' : '👋 Đã thoát';
+  document.getElementById('endMsg').textContent =
+    stageReached>0
+      ? `Bạn đã qua được màn ${stageReached}, thời gian ${fmtTime(elapsedTotal)}.`
+      : `Bạn chưa qua được màn nào trong ván này.`;
+  document.getElementById('endOverlay').classList.add('show');
+  if(stageReached>0 && ME){
+    submitScore(stageReached, elapsedTotal);
+  }
+}
+function closeEndModal(){
+  document.getElementById('endOverlay').classList.remove('show');
+  document.getElementById('intro').style.display='flex';
+}
+function fmtTime(s){
+  const m=Math.floor(s/60), r=s%60;
+  return `${m}:${String(r).padStart(2,'0')}`;
+}
+
+/* ===================== Leaderboard ===================== */
+async function submitScore(stage, timeSeconds){
+  if(!ME) return;
+  try{
+    const {data:existing} = await SB.from('game_leaderboard')
+      .select('best_stage,best_time_seconds').eq('username', ME.username).maybeSingle();
+    const better = !existing || stage>existing.best_stage ||
+      (stage===existing.best_stage && timeSeconds<existing.best_time_seconds);
+    if(better){
+      await SB.from('game_leaderboard').upsert({
+        username: ME.username,
+        display_name: ME.display_name,
+        best_stage: stage,
+        best_time_seconds: timeSeconds,
+        updated_at: new Date().toISOString()
+      }, {onConflict:'username'});
+    }
+  }catch(e){ console.warn('submitScore failed', e); }
+  loadLeaderboard();
+}
+
+async function loadLeaderboard(){
+  const tbody=document.getElementById('lbBody');
+  try{
+    const {data, error} = await SB.from('game_leaderboard')
+      .select('username,display_name,best_stage,best_time_seconds')
+      .order('best_stage',{ascending:false})
+      .order('best_time_seconds',{ascending:true})
+      .limit(20);
+    if(error) throw error;
+    if(!data || data.length===0){
+      tbody.innerHTML = '<tr><td colspan="4" style="color:var(--txt3)">Chưa có ai lập kỷ lục</td></tr>';
+      return;
+    }
+    tbody.innerHTML = data.map((row,i)=>{
+      const mine = ME && row.username===ME.username;
+      return `<tr class="${mine?'me':''}">
+        <td><span class="rankn">${i+1}</span></td>
+        <td>${escapeHtml(row.display_name||row.username)}</td>
+        <td>${row.best_stage}</td>
+        <td>${fmtTime(Math.round(row.best_time_seconds))}</td>
+      </tr>`;
+    }).join('');
+  }catch(e){
+    tbody.innerHTML = '<tr><td colspan="4" style="color:var(--red)">Không tải được bảng xếp hạng</td></tr>';
+  }
+}
+function escapeHtml(s){
+  return String(s).replace(/[&<>"']/g, m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+}
+
+loadLeaderboard();
+</script>
+</body>
+</html>
