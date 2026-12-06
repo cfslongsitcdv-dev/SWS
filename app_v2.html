@@ -506,13 +506,15 @@ async function doLogin(){
   const u=document.getElementById('lu').value.trim(),p=document.getElementById('lp').value;
   const err=document.getElementById('lerr');err.textContent='';
   if(!u||!p){err.textContent='Vui lòng nhập đầy đủ';return}
-  const {data,error}=await SB.from('users').select('*').eq('username',u).eq('password_hash',md5hex(p)).single();
-  if(error||!data){err.textContent='Tên đăng nhập hoặc mật khẩu không đúng';return}
-  CU=data;localStorage.setItem('su',JSON.stringify(data));bootApp();
+  const {data:authData,error:authErr}=await SB.auth.signInWithPassword({email:u+'@cfs.local',password:p});
+  if(authErr){err.textContent='Tên đăng nhập hoặc mật khẩu không đúng';return}
+  const {data:profile,error:profErr}=await SB.from('users').select('*').eq('auth_user_id',authData.user.id).single();
+  if(profErr||!profile){err.textContent='Không tìm thấy hồ sơ người dùng';return}
+  CU=profile;bootApp();
 }
 
 function doLogout(){
-  localStorage.removeItem('su');CU=null;
+  SB.auth.signOut();CU=null;
   if(RT)SB.removeChannel(RT);
   document.getElementById('app').classList.remove('show');
   document.getElementById('login-screen').style.display='flex';
@@ -1331,60 +1333,42 @@ function exportReportCSV(){
 }
 
 // ── ADMIN ──
-const pwCache={};
-const pwPlain={};
+const EDGE_FN_URL='https://axwodulznnmvxpalkkjn.supabase.co/functions/v1/admin-users';
+
+async function callAdminFn(body){
+  const {data:{session}}=await SB.auth.getSession();
+  const res=await fetch(EDGE_FN_URL,{
+    method:'POST',
+    headers:{'Content-Type':'application/json','Authorization':'Bearer '+session.access_token},
+    body:JSON.stringify(body)
+  });
+  return res.json();
+}
 
 async function loadUserList(){
   const el=document.getElementById('user-list-body');if(!el)return;
   const {data}=await SB.from('users').select('*').order('dept');
   el.innerHTML=(data||[]).map(u=>{
-    pwCache[u.id]=u.password_hash;
-    pwPlain[u.id]=u.password_plain||'';
     return`<tr>
     <td style="font-family:var(--mono)">${u.username}</td>
     <td style="font-family:var(--sans)">${u.display_name}</td>
     <td><span class="dept-badge dept-${u.role==='admin'?'ad':u.dept==='BPTT'?'tt':'ht'}">${u.role==='admin'?'ADMIN':u.dept||'—'}</span></td>
     <td><span class="badge b-gray">${u.role}</span></td>
-    <td style="font-family:var(--mono);font-size:11px" id="pw-${u.id}">••••••</td>
     <td style="display:flex;gap:5px;flex-wrap:wrap">
-      <button class="btn btn-g" style="padding:3px 8px;font-size:11px" onclick="togglePw('${u.id}')">👁</button>
       <button class="btn btn-amber" style="padding:3px 8px;font-size:11px" onclick="resetUserPw('${u.id}','${u.username}')">Đổi pass</button>
       ${u.id!==CU.id?`<button class="btn btn-danger" style="padding:3px 8px;font-size:11px" onclick="deleteUser('${u.id}','${u.username}')">Xóa</button>`:'<span style="font-size:11px;color:var(--txt3)">(bạn)</span>'}
     </td>
   </tr>`;}).join('');
 }
 
-function togglePw(id){
-  const el=document.getElementById('pw-'+id);if(!el)return;
-  if(el.textContent==='••••••'){
-    if(pwPlain[id]){
-      el.textContent=pwPlain[id];
-      el.style.color='var(--amber)';
-      el.style.fontFamily='var(--mono)';
-      el.style.fontSize='';
-    }else{
-      el.textContent='Chưa lưu — nhấn Đổi pass để cập nhật';
-      el.style.color='var(--txt3)';
-      el.style.fontFamily='var(--sans)';
-      el.style.fontSize='11px';
-    }
-  }else{
-    el.textContent='••••••';
-    el.style.color='';
-    el.style.fontFamily='';
-    el.style.fontSize='';
-  }
-}
-
 async function resetUserPw(id,username){
-  const newPw=prompt(`Nhập mật khẩu mới cho "${username}" (tối thiểu 4 ký tự):`);
+  const newPw=prompt(`Nhập mật khẩu mới cho "${username}" (tối thiểu 6 ký tự):`);
   if(!newPw)return;
-  if(newPw.length<4){alert('Mật khẩu phải từ 4 ký tự trở lên');return}
-  const {error}=await SB.from('users').update({password_hash:md5hex(newPw),password_plain:newPw}).eq('id',id);
-  if(error){alert('Lỗi: '+error.message);return}
-  pwPlain[id]=newPw;
-  alert(`✅ Đã đổi mật khẩu cho "${username}" thành: ${newPw}`);
-  loadUserList();
+  if(newPw.length<6){alert('Mật khẩu phải từ 6 ký tự trở lên');return}
+  const {data:row}=await SB.from('users').select('auth_user_id').eq('id',id).single();
+  const result=await callAdminFn({action:'reset_password',auth_user_id:row.auth_user_id,new_password:newPw});
+  if(result.error){alert('Lỗi: '+result.error);return}
+  alert(`✅ Đã đổi mật khẩu cho "${username}"`);
 }
 
 async function createUser(){
@@ -1395,11 +1379,10 @@ async function createUser(){
   const role=document.getElementById('nu-role').value;
   const notif=document.getElementById('user-notif');
   if(!username||!pass||!display){showNotif(notif,'n-warn','Điền đầy đủ thông tin');return}
-  if(pass.length<4){showNotif(notif,'n-warn','Mật khẩu phải từ 4 ký tự');return}
-  const {error}=await SB.from('users').insert({username,password_hash:md5hex(pass),password_plain:pass,role,dept,display_name:display});
-  if(error){showNotif(notif,'n-err','Lỗi: '+(error.message.includes('unique')?'Tên đăng nhập đã tồn tại':error.message));return}
-  pwPlain[username]=pass;
-  showNotif(notif,'n-ok',`✅ Đã tạo tài khoản "${username}" / mật khẩu: ${pass}`);
+  if(pass.length<6){showNotif(notif,'n-warn','Mật khẩu phải từ 6 ký tự');return}
+  const result=await callAdminFn({action:'create_user',username,password:pass,display_name:display,dept,role});
+  if(result.error){showNotif(notif,'n-err','Lỗi: '+result.error);return}
+  showNotif(notif,'n-ok',`✅ Đã tạo tài khoản "${username}"`);
   document.getElementById('nu-user').value='';document.getElementById('nu-pass').value='';document.getElementById('nu-display').value='';
   loadUserList();loadReceivers();
 }
@@ -1407,10 +1390,9 @@ async function createUser(){
 async function deleteUser(id,name){
   if(id===CU.id){alert('Không thể xóa tài khoản đang đăng nhập!');return}
   if(!confirm(`Xóa tài khoản "${name}"?\nLịch sử bàn giao vẫn được giữ lại.`))return;
-  await SB.from('handover_sessions').update({sender_id:null}).eq('sender_id',id);
-  await SB.from('handover_sessions').update({receiver_id:null}).eq('receiver_id',id);
-  const {error}=await SB.from('users').delete().eq('id',id);
-  if(error){alert('Lỗi: '+error.message);return}
+  const {data:row}=await SB.from('users').select('auth_user_id').eq('id',id).single();
+  const result=await callAdminFn({action:'delete_user',user_row_id:id,auth_user_id:row?.auth_user_id});
+  if(result.error){alert('Lỗi: '+result.error);return}
   loadUserList();loadReceivers();
 }
 
@@ -1496,13 +1478,14 @@ async function changeMyPw(){
   const cf=document.getElementById('pw-confirm').value;
   const notif=document.getElementById('changepw-notif');
   if(!cur||!nw||!cf){showNotif(notif,'n-warn','Điền đầy đủ thông tin');return}
-  if(md5hex(cur)!==CU.password_hash){showNotif(notif,'n-err','Mật khẩu hiện tại không đúng');return}
-  if(nw.length<4){showNotif(notif,'n-err','Mật khẩu mới phải từ 4 ký tự');return}
+  if(nw.length<6){showNotif(notif,'n-err','Mật khẩu mới phải từ 6 ký tự');return}
   if(nw!==cf){showNotif(notif,'n-err','Mật khẩu nhập lại không khớp');return}
-  const {error}=await SB.from('users').update({password_hash:md5hex(nw),password_plain:nw}).eq('id',CU.id);
+  // Xác nhận mật khẩu hiện tại bằng cách thử đăng nhập lại (Supabase không có API
+  // "kiểm tra mật khẩu cũ" riêng — đây là cách chuẩn để xác nhận)
+  const {error:checkErr}=await SB.auth.signInWithPassword({email:CU.username+'@cfs.local',password:cur});
+  if(checkErr){showNotif(notif,'n-err','Mật khẩu hiện tại không đúng');return}
+  const {error}=await SB.auth.updateUser({password:nw});
   if(error){showNotif(notif,'n-err','Lỗi: '+error.message);return}
-  CU.password_hash=md5hex(nw);
-  localStorage.setItem('su',JSON.stringify(CU));
   showNotif(notif,'n-ok','✅ Đổi mật khẩu thành công!');
   setTimeout(()=>{closeModal('changepw-modal');document.getElementById('pw-current').value='';document.getElementById('pw-new').value='';document.getElementById('pw-confirm').value='';},1500);
 }
@@ -1578,8 +1561,7 @@ async function checkLicense(){
   err.textContent='';
   if(!key){err.textContent='Vui lòng nhập License Key';return}
 
-  const {data,error}=await SB.from('license_keys')
-    .select('*').eq('key_value',key).eq('is_active',true).single();
+  const {data,error}=await SB.rpc('check_license',{p_key:key});
 
   if(error||!data){
     err.textContent='❌ Key không hợp lệ hoặc đã bị vô hiệu hóa';return;
@@ -1598,14 +1580,8 @@ async function checkLicense(){
 async function verifyLicense(){
   const storedHash=localStorage.getItem('lic_key');
   if(!storedHash)return false;
-  // Lấy tất cả key active, hash từng cái và so sánh
-  const {data}=await SB.from('license_keys').select('*').eq('is_active',true);
-  if(!data||!data.length)return false;
-  const match=data.find(k=>{
-    if(k.expires_at&&new Date(k.expires_at)<new Date())return false;
-    return md5hex(k.key_value)===storedHash;
-  });
-  return!!match;
+  const {data,error}=await SB.rpc('verify_license_hash',{p_hash:storedHash});
+  return !error && data===true;
 }
 
 // ── INIT ──
@@ -1625,16 +1601,18 @@ window.addEventListener('load',async()=>{
   const valid=await verifyLicense();
   if(!valid){
     localStorage.removeItem('lic_key');
-    localStorage.removeItem('su');
     document.getElementById('lic-err').textContent='❌ License Key không hợp lệ hoặc đã bị khóa.';
     document.getElementById('license-screen').style.display='flex';
     return;
   }
 
-  // License OK → kiểm tra session đăng nhập
-  const saved=localStorage.getItem('su');
-  if(saved){CU=JSON.parse(saved);bootApp();}
-  else document.getElementById('login-screen').style.display='flex';
+  // License OK → kiểm tra session đăng nhập thật (Supabase Auth, không còn localStorage('su'))
+  const {data:{session}}=await SB.auth.getSession();
+  if(session){
+    const {data:profile}=await SB.from('users').select('*').eq('auth_user_id',session.user.id).single();
+    if(profile){CU=profile;bootApp();return;}
+  }
+  document.getElementById('login-screen').style.display='flex';
 });
 </script>
 <script>
