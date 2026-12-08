@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Chat</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+  :root{
+    --bg:#0f172a; --s1:#1e293b; --s2:#172033; --border:#2d3b53;
+    --acc:#38bdf8; --green:#22c55e; --amber:#f59e0b; --red:#ef4444;
+    --txt:#e5e7eb; --txt3:#8b96a8;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%;margin:0;background:var(--bg);color:var(--txt);
+    font-family:-apple-system,Segoe UI,Roboto,Arial,sans-serif;overflow:hidden}
+  .wrap{display:flex;height:100vh}
+
+  .contacts{width:260px;flex-shrink:0;background:var(--s1);border-right:1px solid var(--border);
+    overflow-y:auto;display:flex;flex-direction:column}
+  .contacts h3{margin:0;padding:14px 16px 10px;font-size:13px;color:var(--txt3);
+    text-transform:uppercase;letter-spacing:.05em;border-bottom:1px solid var(--border)}
+  .contact{display:flex;align-items:center;gap:10px;padding:11px 14px;cursor:pointer;
+    border-bottom:1px solid var(--border)}
+  .contact:hover{background:var(--s2)}
+  .contact.active{background:#113049}
+  .avatar{width:34px;height:34px;border-radius:50%;background:var(--s2);border:1px solid var(--border);
+    display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:700;color:var(--acc);
+    flex-shrink:0}
+  .cname{flex:1;min-width:0}
+  .cname b{display:block;font-size:13.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .cname span{display:block;font-size:11px;color:var(--txt3)}
+  .unread{background:var(--red);color:#fff;font-size:10.5px;font-weight:700;border-radius:999px;
+    min-width:18px;height:18px;display:flex;align-items:center;justify-content:center;padding:0 5px}
+
+  .thread{flex:1;display:flex;flex-direction:column;min-width:0}
+  .thread-head{padding:14px 18px;border-bottom:1px solid var(--border);background:var(--s1);
+    display:flex;align-items:center;gap:10px}
+  .thread-head b{font-size:14.5px}
+  .thread-head span{color:var(--txt3);font-size:12px}
+  .msgs{flex:1;overflow-y:auto;padding:16px;display:flex;flex-direction:column;gap:8px}
+  .msg{max-width:62%;padding:8px 12px;border-radius:12px;font-size:13.5px;line-height:1.4;
+    word-wrap:break-word;white-space:pre-wrap}
+  .msg.in{align-self:flex-start;background:var(--s1);border:1px solid var(--border);
+    border-bottom-left-radius:3px}
+  .msg.out{align-self:flex-end;background:var(--acc);color:#04202e;font-weight:500;
+    border-bottom-right-radius:3px}
+  .msg time{display:block;font-size:10px;margin-top:3px;opacity:.65;font-weight:400}
+  .composer{display:flex;gap:8px;padding:12px 14px;border-top:1px solid var(--border);background:var(--s1)}
+  .composer textarea{flex:1;resize:none;background:var(--s2);border:1px solid var(--border);
+    border-radius:10px;color:var(--txt);padding:9px 12px;font-size:13.5px;font-family:inherit;
+    max-height:90px;min-height:40px}
+  .composer textarea:focus{outline:none;border-color:var(--acc)}
+  .composer button{background:var(--acc);color:#04202e;border:none;border-radius:10px;
+    padding:0 18px;font-weight:700;cursor:pointer;font-size:13px}
+  .composer button:disabled{opacity:.4;cursor:not-allowed}
+
+  .empty-state{flex:1;display:flex;align-items:center;justify-content:center;color:var(--txt3);
+    flex-direction:column;gap:8px;text-align:center;padding:20px}
+  .empty-state h2{margin:0;color:var(--txt);font-size:17px}
+</style>
+</head>
+<body>
+
+<div class="wrap">
+  <div class="contacts">
+    <h3>💬 Nhắn tin</h3>
+    <div id="contactList"></div>
+  </div>
+
+  <div class="thread" id="threadPane">
+    <div class="empty-state" id="emptyState">
+      <h2>Chọn 1 người để bắt đầu nhắn tin</h2>
+      <p>Tin nhắn chỉ bạn và người đó đọc được.</p>
+    </div>
+    <div id="activeThread" style="display:none;flex-direction:column;height:100%">
+      <div class="thread-head">
+        <div class="avatar" id="thAvatar">?</div>
+        <div><b id="thName">—</b><br><span id="thDept">—</span></div>
+      </div>
+      <div class="msgs" id="msgList"></div>
+      <div class="composer">
+        <textarea id="msgInput" placeholder="Nhập tin nhắn…" rows="1"></textarea>
+        <button id="sendBtn" onclick="sendMessage()">Gửi</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+const SB = supabase.createClient(
+  'https://axwodulznnmvxpalkkjn.supabase.co',
+  'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF4d29kdWx6bm5tdnhwYWxra2puIiwicm9sZSI6ImFub24iLCJpYXQiOjE3Nzg0MjMxNTIsImV4cCI6MjA5Mzk5OTE1Mn0.lqNzb7BMJDG5ouD1mDnDSUuU6voL81LIH39BNO_39KI'
+);
+
+let ME = null;           // {id, username, display_name, dept, role}
+let contacts = [];       // tất cả nhân viên khác
+let unreadBy = {};        // username -> số tin chưa đọc
+let activeContact = null; // contact đang mở thread
+let inboxChannel = null;
+
+async function initMe(){
+  try{
+    const { data:{ session } } = await SB.auth.getSession();
+    if(!session) return false;
+    const { data:profile } = await SB.from('users')
+      .select('id,username,display_name,dept,role').eq('auth_user_id', session.user.id).single();
+    if(profile) ME = profile;
+    return !!profile;
+  }catch(e){ console.warn('Không lấy được thông tin đăng nhập cho chat:', e); return false; }
+}
+
+function initials(name){
+  if(!name) return '?';
+  const parts = name.trim().split(/\s+/);
+  return (parts[parts.length-1][0]||'?').toUpperCase();
+}
+
+function fmtTime(iso){
+  const d = new Date(iso);
+  return d.toLocaleString('vi-VN',{timeZone:'Asia/Ho_Chi_Minh',day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});
+}
+
+async function loadContacts(){
+  const { data } = await SB.from('users').select('id,username,display_name,dept,role')
+    .neq('id', ME.id).order('display_name');
+  contacts = data || [];
+  await refreshUnreadCounts();
+  renderContacts();
+}
+
+async function refreshUnreadCounts(){
+  const { data } = await SB.from('chat_messages').select('sender_id')
+    .eq('receiver_id', ME.id).is('read_at', null);
+  unreadBy = {};
+  (data||[]).forEach(r=>{ unreadBy[r.sender_id] = (unreadBy[r.sender_id]||0) + 1; });
+}
+
+function renderContacts(){
+  const el = document.getElementById('contactList');
+  el.innerHTML = contacts.map(c=>{
+    const n = unreadBy[c.id]||0;
+    const active = activeContact && activeContact.id===c.id;
+    return `<div class="contact${active?' active':''}" onclick="openThread('${c.id}')">
+      <div class="avatar">${initials(c.display_name)}</div>
+      <div class="cname"><b>${c.display_name}</b><span>${c.role==='admin'?'ADMIN':(c.dept||'—')}</span></div>
+      ${n?`<span class="unread">${n}</span>`:''}
+    </div>`;
+  }).join('');
+}
+
+async function openThread(contactId){
+  activeContact = contacts.find(c=>c.id===contactId);
+  if(!activeContact) return;
+  document.getElementById('emptyState').style.display='none';
+  document.getElementById('activeThread').style.display='flex';
+  document.getElementById('thAvatar').textContent = initials(activeContact.display_name);
+  document.getElementById('thName').textContent = activeContact.display_name;
+  document.getElementById('thDept').textContent = activeContact.role==='admin'?'ADMIN':(activeContact.dept||'—');
+  renderContacts();
+  await loadMessages();
+  await markRead(contactId);
+}
+
+async function loadMessages(){
+  if(!activeContact) return;
+  const { data } = await SB.from('chat_messages')
+    .select('id,sender_id,receiver_id,body,created_at')
+    .or(`and(sender_id.eq.${ME.id},receiver_id.eq.${activeContact.id}),and(sender_id.eq.${activeContact.id},receiver_id.eq.${ME.id})`)
+    .order('created_at',{ascending:true})
+    .limit(200);
+  renderMessages(data||[]);
+}
+
+function renderMessages(list){
+  const el = document.getElementById('msgList');
+  el.innerHTML = list.map(m=>{
+    const out = m.sender_id===ME.id;
+    return `<div class="msg ${out?'out':'in'}">${escapeHtml(m.body)}<time>${fmtTime(m.created_at)}</time></div>`;
+  }).join('');
+  el.scrollTop = el.scrollHeight;
+}
+
+function escapeHtml(s){
+  return s.replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+async function markRead(contactId){
+  await SB.from('chat_messages').update({read_at:new Date().toISOString()})
+    .eq('sender_id', contactId).eq('receiver_id', ME.id).is('read_at', null);
+  delete unreadBy[contactId];
+  renderContacts();
+}
+
+async function sendMessage(){
+  const input = document.getElementById('msgInput');
+  const body = input.value.trim();
+  if(!body || !activeContact) return;
+  input.value='';
+  const { data, error } = await SB.from('chat_messages')
+    .insert({ sender_id: ME.id, receiver_id: activeContact.id, body })
+    .select().single();
+  if(error){ console.error(error); alert('Gửi tin nhắn thất bại: '+error.message); return; }
+  await loadMessages();
+  // Báo ngay cho người nhận (nếu họ đang mở trang) — không chờ họ tải lại.
+  SB.channel('chat-inbox-'+activeContact.username).send({
+    type:'broadcast', event:'new_message',
+    payload:{ from_id: ME.id, from_username: ME.username, from_display: ME.display_name, body, created_at: data.created_at }
+  });
+}
+
+function subscribeInbox(){
+  if(!ME || inboxChannel) return;
+  inboxChannel = SB.channel('chat-inbox-'+ME.username)
+    .on('broadcast',{event:'new_message'}, ({payload})=>{
+      if(activeContact && activeContact.id===payload.from_id){
+        loadMessages();
+        markRead(payload.from_id);
+      }else{
+        unreadBy[payload.from_id] = (unreadBy[payload.from_id]||0) + 1;
+        renderContacts();
+      }
+    })
+    .subscribe();
+}
+
+document.getElementById('msgInput').addEventListener('keydown', e=>{
+  if(e.key==='Enter' && !e.shiftKey){ e.preventDefault(); sendMessage(); }
+});
+
+(async function boot(){
+  const ok = await initMe();
+  if(!ok){
+    document.getElementById('emptyState').innerHTML = '<h2>Chưa đăng nhập</h2><p>Vui lòng đăng nhập ở trang chính trước.</p>';
+    return;
+  }
+  await loadContacts();
+  subscribeInbox();
+})();
+</script>
+</body>
+</html>
