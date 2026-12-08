@@ -234,15 +234,21 @@ const SB = supabase.createClient(
   'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF4d29kdWx6bm5tdnhwYWxra2puIiwicm9sZSI6ImFub24iLCJpYXQiOjE3Nzg0MjMxNTIsImV4cCI6MjA5Mzk5OTE1Mn0.lqNzb7BMJDG5ouD1mDnDSUuU6voL81LIH39BNO_39KI'
 );
 
-function currentUser(){
+// Từ sau khi chuyển sang Supabase Auth thật (Mức 3), trang app chính không còn
+// lưu localStorage('su') nữa — game.html (chạy trong iframe cùng domain) giờ
+// phải tự hỏi Supabase xem ai đang đăng nhập, bằng đúng session Auth thật mà
+// trang cha đã đăng nhập (localStorage session của supabase-js được chia sẻ
+// giữa các client cùng origin, nên không cần đăng nhập lại ở đây).
+let ME = null;
+async function initMe(){
   try{
-    const raw = localStorage.getItem('su');
-    if(!raw) return null;
-    const u = JSON.parse(raw);
-    return { username: u.username || 'unknown', display_name: u.display_name || u.username || 'Ẩn danh' };
-  }catch(e){ return null; }
+    const { data:{ session } } = await SB.auth.getSession();
+    if(!session) return;
+    const { data:profile } = await SB.from('users').select('username,display_name').eq('auth_user_id', session.user.id).single();
+    if(profile) ME = { username: profile.username, display_name: profile.display_name || profile.username };
+  }catch(e){ console.warn('Không lấy được thông tin đăng nhập cho game:', e); }
 }
-const ME = currentUser();
+initMe();
 
 /* ===================== Path-finding (<=2 bends, border routing) ===================== */
 function makeEmptyChecker(board, rows, cols){
