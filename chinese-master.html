@@ -779,13 +779,16 @@ async function loadFriendChallenges(){
   document.getElementById('friendIncoming').innerHTML = (incoming||[]).length ? incoming.map(c=>`
     <div class="lb-row">
       <span style="flex:1">${c.users ? c.users.display_name : '—'} mời đấu "${c.cm_question_sets?.name||''}"
-      ${c.status==='completed' ? ` — Bạn: ${c.to_score??'-'} / Họ: ${c.from_score??'-'}` : ''}</span>
-      ${c.status!=='completed' ? `<button class="btn secondary" style="padding:6px 10px" onclick="beginQuiz('${c.set_id}','friend',null,'${c.id}')">Chơi ngay</button>` : ''}
+      ${c.status==='completed' ? ` — Bạn: ${c.to_score??'-'} / Họ: ${c.from_score??'-'}` : (c.to_score!=null ? ' — Đã chơi, chờ đối thủ' : '')}</span>
+      ${c.to_score==null ? `<button class="btn secondary" style="padding:6px 10px" onclick="beginQuiz('${c.set_id}','friend',null,'${c.id}')">Chơi ngay</button>` : ''}
     </div>`).join('') : 'Không có lời mời nào';
 
   document.getElementById('friendOutgoing').innerHTML = (outgoing||[]).length ? outgoing.map(c=>`
-    <div class="lb-row"><span style="flex:1">Mời ${c.users ? c.users.display_name : '—'} — "${c.cm_question_sets?.name||''}" (${c.status})
-    ${c.status==='completed' ? ` — Bạn: ${c.from_score??'-'} / Họ: ${c.to_score??'-'}` : ''}</span></div>`).join('') : 'Chưa gửi lời mời nào';
+    <div class="lb-row">
+      <span style="flex:1">Mời ${c.users ? c.users.display_name : '—'} — "${c.cm_question_sets?.name||''}"
+      ${c.status==='completed' ? ` — Bạn: ${c.from_score??'-'} / Họ: ${c.to_score??'-'}` : (c.from_score!=null ? ' — Đã chơi, chờ đối thủ' : ' — Đang chờ bạn chơi')}</span>
+      ${c.from_score==null ? `<button class="btn secondary" style="padding:6px 10px" onclick="beginQuiz('${c.set_id}','friend',null,'${c.id}')">Chơi ngay</button>` : ''}
+    </div>`).join('') : 'Chưa gửi lời mời nào';
 }
 
 // ---------------------------------------------------------------------------
